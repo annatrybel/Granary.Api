@@ -1,34 +1,38 @@
-﻿using Microsoft.AspNetCore.Identity.UI.Services;
-using System.Net;
+﻿using System.Net;
 using System.Net.Mail;
+using Granary.Api.Models.Settings;
+using Microsoft.AspNetCore.Identity.UI.Services;
+using Microsoft.Extensions.Options;
 
 namespace Granary.Api.Services.Email
 {
     public class EmailSender : IEmailSender
     {
-        public IConfiguration config { get; }
-        public EmailSender(IConfiguration config)
+        private readonly EmailOptions _options;
+
+        public EmailSender(IOptions<EmailOptions> options)
         {
-            this.config = config;
+            _options = options.Value;
         }
+
         public async Task SendEmailAsync(string email, string subject, string htmlMessage)
         {
-            using (MailMessage mailMessage = new MailMessage(config["EmailConfiguration:From"], email))
+            if (string.IsNullOrWhiteSpace(_options.From) || string.IsNullOrWhiteSpace(_options.SmtpServer))
             {
-                mailMessage.Subject = subject;
-                mailMessage.Body = htmlMessage;
-                mailMessage.IsBodyHtml = true;
-
-                SmtpClient smtp = new SmtpClient();
-                smtp.Host = config["EmailConfiguration:SmtpServer"];
-                smtp.EnableSsl = bool.Parse(config["EmailConfiguration:EnableSsl"]);
-                NetworkCredential networkCredentials = new NetworkCredential(config["EmailConfiguration:Username"], config["EmailConfiguration:Password"]);
-                smtp.UseDefaultCredentials = false;
-                smtp.Credentials = networkCredentials;
-                smtp.Port = int.Parse(config["EmailConfiguration:Port"]);
-
-                await smtp.SendMailAsync(mailMessage);
+                throw new InvalidOperationException("Brak poprawnej konfiguracji SMTP (EmailConfiguration:From / SmtpServer).");
             }
+
+            using var mailMessage = new MailMessage(_options.From, email);
+            mailMessage.Subject = subject;
+            mailMessage.Body = htmlMessage;
+            mailMessage.IsBodyHtml = true;
+
+            using var smtp = new SmtpClient(_options.SmtpServer, _options.Port);
+            smtp.EnableSsl = _options.EnableSsl;
+            smtp.UseDefaultCredentials = false;
+            smtp.Credentials = new NetworkCredential(_options.Username, _options.Password);
+
+            await smtp.SendMailAsync(mailMessage);
         }
     }
 }

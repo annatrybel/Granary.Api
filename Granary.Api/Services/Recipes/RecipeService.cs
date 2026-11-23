@@ -1,79 +1,71 @@
-﻿using Granary.Api.Extensions;
+using Granary.Api.Extensions;
 using Granary.Api.Models;
 using Granary.Api.Models.DatabaseModels;
 using Granary.Api.Models.Dto;
-using Granary.Api.Models.Dto.Granary.Api.Models.Dto.Recipes;  //do usuniecia
 using Granary.Api.Models.Dto.Recipes;
 using Granary.Api.Models.Enums;
-using Granary.Api.Services.Auth;
+using Granary.Api.Services.Catalog;
 using Granary.Api.Services.Interfaces;
+using Granary.Api.Services.Localization;
+using Granary.Api.Services.Pantry;
 using Granary.Api.Services.Results;
+using Granary.Api.Services.Storage;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Caching.Memory;
 
 namespace Granary.Api.Services.Recipes
 {
     public class RecipeService : IRecipeService
     {
         private readonly GranaryDbContext _context;
-        private readonly ILogger<RecipeService> _logger;
-        private readonly ICurrentUserService _currentUserService;
-        private readonly IMemoryCache _cache;
+        private readonly ILocalizationService _localizationService;
+        private readonly IPantryItemService _pantryService;
+        private readonly ICatalogProductService _catalogService;
+        private readonly IFileStorageService _fileStorageService;
+        private readonly TimeProvider _timeProvider;
 
         public RecipeService(
             GranaryDbContext context,
-            ILogger<RecipeService> logger,
-            ICurrentUserService currentUserService,
-            IMemoryCache cache)
+            ILocalizationService localizationService,
+            IPantryItemService pantryService,
+            ICatalogProductService catalogService,
+            IFileStorageService fileStorageService,
+            TimeProvider timeProvider)
         {
             _context = context;
-            _logger = logger;
-            _currentUserService = currentUserService;
-            _cache = cache;
+            _localizationService = localizationService;
+            _pantryService = pantryService;
+            _catalogService = catalogService;
+            _fileStorageService = fileStorageService;
+            _timeProvider = timeProvider;
         }
 
-        public async Task<ServiceResult<PagedResult<RecipeMatchDto>>> GetFilteredRecipesAsync(RecipeFilterQueryDto filter)
+        public async Task<ServiceResult<IEnumerable<DietDto>>> GetDietsAsync(string lang = "pl", CancellationToken ct = default)
         {
-            var userId = _currentUserService.UserId;
+            var diets = await RecipeDomainHelpers.GetLocalizedDietsAsync(_context, _localizationService, lang, ct);
+            return ServiceResult<IEnumerable<DietDto>>.Success(diets);
+        }
+
+        public async Task<ServiceResult<PagedResult<RecipeMatchDto>>> GetFilteredRecipesAsync(
+            Guid userId,
+            RecipeFilterQueryDto filter,
+            CancellationToken ct = default)
+        {
             var page = Math.Max(1, filter.Page);
             var pageSize = filter.PageSize < 1 ? 20 : Math.Clamp(filter.PageSize, 1, 100);
 
-            var lang = string.IsNullOrWhiteSpace(filter.Lang) ? "pl" : filter.Lang.Trim().ToLowerInvariant();
-            var targetLangId = await _cache.GetLanguageIdAsync(_context, $"lang:recipes:{lang}", l => l.Code.ToLower() == lang);
+            var targetLangId = (await _localizationService.ResolveLanguageAsync(filter.Lang, ct)).Id;
 
-            var today = DateOnly.FromDateTime(DateTime.UtcNow);
+            var today = DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime);
             var expiringThreshold = today.AddDays(3);
-
-            var userPantry = await _context.PantryItems
-                .AsNoTracking()
-                .Where(pi => pi.UserId == userId && pi.Status == PantryItemStatus.Active)
-                .Select(pi => new
-                {
-                    pi.ProductId,
-                    IsExpiringSoon = pi.ExpirationDate <= expiringThreshold
-                })
-                .ToListAsync();
-
-            var userProductIds = userPantry.Select(p => p.ProductId).ToHashSet();
-            var expiringProductIds = userPantry.Where(p => p.IsExpiringSoon).Select(p => p.ProductId).ToHashSet();
 
             var targetProductIds = !string.IsNullOrWhiteSpace(filter.Items)
                 ? filter.Items.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .Select(s => Guid.TryParse(s, out var id) ? id : Guid.Empty)
                     .Where(id => id != Guid.Empty)
                     .ToHashSet()
-                : new HashSet<Guid>();
-            var hasSelectedItemsFilter = targetProductIds.Count > 0;
-
-            var userInteractions = await _context.UserRecipeInteractions
-                .AsNoTracking()
-                .Where(x => x.UserId == userId)
-                .ToDictionaryAsync(x => x.RecipeId);
-
-            var favRecipeIds = userInteractions
-                .Where(x => x.Value.IsFavorite)
-                .Select(x => x.Key)
-                .ToHashSet();
+                : [];
+            var targetProductIdList = targetProductIds.ToList();
+            var hasSelectedItemsFilter = targetProductIdList.Count > 0;
 
             var recipesQuery = _context.Recipes
                 .AsNoTracking()
@@ -81,166 +73,270 @@ namespace Granary.Api.Services.Recipes
 
             if (filter.DietId.HasValue && filter.DietId.Value != Guid.Empty)
             {
-                recipesQuery = recipesQuery.Where(r => r.RecipeDiets.Any(rd => rd.DietId == filter.DietId.Value));
+                var dietId = filter.DietId.Value;
+                recipesQuery = recipesQuery.Where(r => r.RecipeDiets.Any(rd => rd.DietId == dietId));
             }
             else if (!string.IsNullOrWhiteSpace(filter.Diet))
             {
                 var dietSlug = filter.Diet.Trim().ToLowerInvariant();
                 if (dietSlug != "standard" && dietSlug != "0")
                 {
+#pragma warning disable CA1304, CA1311, CA1862 // Translated to PostgreSQL LOWER() by EF Core
                     recipesQuery = recipesQuery.Where(r => r.RecipeDiets.Any(rd => rd.Diet.Code.ToLower() == dietSlug));
+#pragma warning restore CA1304, CA1311, CA1862
                 }
             }
 
             if (hasSelectedItemsFilter)
             {
-                recipesQuery = recipesQuery.Where(r => r.Ingredients.Any(i => targetProductIds.Contains(i.ProductId)));
+                recipesQuery = recipesQuery.Where(r => r.Ingredients.Any(i => targetProductIdList.Contains(i.ProductId)));
             }
 
             var scope = filter.Scope?.Trim().ToLowerInvariant();
             recipesQuery = scope switch
             {
-                "favorites" => recipesQuery.Where(r => favRecipeIds.Contains(r.Id)),
+                "favorites" => recipesQuery.Where(r => _context.UserRecipeInteractions.Any(x => x.UserId == userId && x.RecipeId == r.Id && x.IsFavorite)),
                 "custom" => recipesQuery.Where(r => r.CreatedByUserId == userId),
                 _ => recipesQuery
             };
 
-            if (!string.IsNullOrWhiteSpace(filter.Query))
-            {
-                var pattern = filter.Query.Trim().ToContainsPattern();
-                recipesQuery = recipesQuery.Where(r =>
-                    EF.Functions.ILike(r.Title, pattern) ||
-                    r.Translations.Any(t => EF.Functions.ILike(t.Title, pattern)) ||
-                    r.Ingredients.Any(i => EF.Functions.ILike(i.Product.Name, pattern) ||
-                                           i.Product.Translations.Any(pt => EF.Functions.ILike(pt.Name, pattern)))
-                );
-            }
+            recipesQuery = recipesQuery.WhereMatchesSearch(filter.Query);
 
             if (filter.MaxTime > 0)
             {
-                recipesQuery = recipesQuery.Where(r => r.PrepTimeMinutes <= filter.MaxTime.Value);
+                var maxTime = filter.MaxTime.Value;
+                recipesQuery = recipesQuery.Where(r => r.PrepTimeMinutes <= maxTime);
             }
 
-            var matchingRecipes = await recipesQuery
-                .Select(r => new
-                {
-                    r.Id,
-                    r.Title,
-                    r.ImageUrl,
-                    r.PrepTimeMinutes,
-                    r.Servings,
-                    r.Calories,
-                    r.CreatedByUserId,
-                    Diets = r.RecipeDiets
-                        .OrderBy(rd => rd.Diet.DisplayOrder)
-                        .Select(rd => new DietDto
-                        {
-                            Id = rd.Diet.Id,
-                            Code = rd.Diet.Code,
-                            Name = rd.Diet.Translations
-                                .Where(t => t.LanguageId == targetLangId)
-                                .Select(t => t.Name)
-                                .FirstOrDefault() ?? rd.Diet.Name
-                        }).ToList(),
-                    TranslatedTitle = r.Translations
-                        .Where(t => t.LanguageId == targetLangId)
-                        .Select(t => t.Title)
-                        .FirstOrDefault(),
-                    Ingredients = r.Ingredients.Select(i => new
-                    {
-                        i.ProductId,
-                        i.IsOptional,
-                        IsSpice = i.Product.Category.IsPantryStaple,
-                        i.Quantity,
-                        i.Unit,
-                        ProductName = i.Product.Name,
-                        TranslatedName = i.Product.Translations
-                            .Where(pt => pt.LanguageId == targetLangId)
-                            .Select(pt => pt.Name)
-                            .FirstOrDefault()
-                    }).ToList()
-                })
-                .ToListAsync();
-
-            var processed = matchingRecipes.Select(recipe =>
+            var totalCount = await recipesQuery.CountAsync(ct);
+            if (totalCount == 0)
             {
-                var required = recipe.Ingredients.Where(i => !i.IsOptional && !i.IsSpice).ToList();
-
-                var owned = required.Where(i => userProductIds.Contains(i.ProductId))
-                                    .OrderByDescending(i => targetProductIds.Contains(i.ProductId))
-                                    .ToList();
-
-                var missing = required.Where(i => !userProductIds.Contains(i.ProductId))
-                    .Select(i => new MissingIngredientDto
-                    {
-                        ProductId = i.ProductId,
-                        ProductName = i.TranslatedName ?? i.ProductName ?? "Składnik",
-                        Quantity = i.Quantity,
-                        Unit = i.Unit
-                    }).ToList();
-
-                userInteractions.TryGetValue(recipe.Id, out var interaction);
-                var total = required.Count;
-                var ownedCount = owned.Count;
-
-                return new
+                return ServiceResult<PagedResult<RecipeMatchDto>>.Success(new PagedResult<RecipeMatchDto>
                 {
-                    Dto = new RecipeMatchDto
-                    {
-                        RecipeId = recipe.Id,
-                        Title = recipe.TranslatedTitle ?? recipe.Title,
-                        ImageUrl = recipe.ImageUrl,
-                        PrepTimeMinutes = recipe.PrepTimeMinutes,
-                        Servings = recipe.Servings,
-                        Calories = recipe.Calories,
-                        Diets = recipe.Diets,
-                        MatchPercentage = total > 0 ? (int)Math.Round((double)ownedCount / total * 100) : 100,
-                        OwnedIngredientsCount = ownedCount,
-                        TotalIngredientsCount = total,
-                        ExpiringIngredientsSaved = owned.Count(i => expiringProductIds.Contains(i.ProductId)),
-                        CanBeCookedNow = missing.Count == 0,
-                        IsFavorite = interaction?.IsFavorite ?? false,
-                        IsCustom = recipe.CreatedByUserId == userId,
-                        UsedIngredientsSummary = string.Join(", ", owned.Take(3).Select(i => i.TranslatedName ?? i.ProductName)),
-                        MissingIngredients = missing
-                    },
-                    SelectedUsedCount = hasSelectedItemsFilter ? required.Count(i => targetProductIds.Contains(i.ProductId)) : 0
-                };
+                    Items = [],
+                    TotalCount = 0,
+                    Page = page,
+                    PageSize = pageSize
+                });
+            }
+
+            var scoredQuery = recipesQuery.Select(r => new
+            {
+                r.Id,
+                DisplayTitle = r.Translations
+                    .Where(t => t.LanguageId == targetLangId)
+                    .Select(t => t.Title)
+                    .FirstOrDefault() ?? r.Title,
+                r.ImageUrl,
+                r.PrepTimeMinutes,
+                r.Servings,
+                r.Calories,
+                IsCustom = r.CreatedByUserId == userId,
+                RequiredCount = r.Ingredients.Count(i => !i.IsOptional && !i.Product.Category.IsPantryStaple),
+                OwnedCount = r.Ingredients.Count(i =>
+                    !i.IsOptional &&
+                    !i.Product.Category.IsPantryStaple &&
+                    _context.PantryItems.Any(pi =>
+                        pi.UserId == userId &&
+                        pi.Status == PantryItemStatus.Active &&
+                        pi.ProductId == i.ProductId)),
+                ExpiringSavedCount = r.Ingredients.Count(i =>
+                    !i.IsOptional &&
+                    !i.Product.Category.IsPantryStaple &&
+                    _context.PantryItems.Any(pi =>
+                        pi.UserId == userId &&
+                        pi.Status == PantryItemStatus.Active &&
+                        pi.ProductId == i.ProductId &&
+                        pi.ExpirationDate <= expiringThreshold)),
+                SelectedUsedCount = hasSelectedItemsFilter
+                    ? r.Ingredients.Count(i =>
+                        !i.IsOptional &&
+                        !i.Product.Category.IsPantryStaple &&
+                        targetProductIdList.Contains(i.ProductId))
+                    : 0
+            });
+
+            var rankedQuery = scoredQuery.Select(x => new
+            {
+                x.Id,
+                x.DisplayTitle,
+                x.ImageUrl,
+                x.PrepTimeMinutes,
+                x.Servings,
+                x.Calories,
+                x.IsCustom,
+                x.RequiredCount,
+                x.OwnedCount,
+                x.ExpiringSavedCount,
+                x.SelectedUsedCount,
+                CanBeCookedNow = x.RequiredCount == x.OwnedCount,
+                MatchPercentage = x.RequiredCount == 0
+                    ? 100
+                    : (int)Math.Round(x.OwnedCount * 100.0 / x.RequiredCount)
             });
 
             var sortBy = filter.SortBy?.Trim().ToLowerInvariant();
-            var sorted = hasSelectedItemsFilter
-                ? processed.OrderByDescending(x => x.SelectedUsedCount)
-                           .ThenByDescending(x => x.Dto.CanBeCookedNow)
-                           .ThenByDescending(x => x.Dto.MatchPercentage)
-                           .ThenBy(x => x.Dto.Title)
-                           .Select(x => x.Dto)
+            var orderedQuery = hasSelectedItemsFilter
+                ? rankedQuery
+                    .OrderByDescending(x => x.SelectedUsedCount)
+                    .ThenByDescending(x => x.CanBeCookedNow)
+                    .ThenByDescending(x => x.MatchPercentage)
+                    .ThenBy(x => x.DisplayTitle)
+                    .ThenBy(x => x.Id)
                 : sortBy switch
                 {
-                    "time" => processed.OrderBy(x => x.Dto.PrepTimeMinutes).Select(x => x.Dto),
-                    "calories" => processed.OrderBy(x => x.Dto.Calories ?? int.MaxValue).Select(x => x.Dto),
-                    _ => processed.OrderByDescending(x => x.Dto.CanBeCookedNow)
-                                   .ThenByDescending(x => x.Dto.ExpiringIngredientsSaved)
-                                   .ThenByDescending(x => x.Dto.MatchPercentage)
-                                   .ThenBy(x => x.Dto.Title)
-                                   .Select(x => x.Dto)
+                    "time" => rankedQuery
+                        .OrderBy(x => x.PrepTimeMinutes)
+                        .ThenBy(x => x.DisplayTitle)
+                        .ThenBy(x => x.Id),
+                    "calories" => rankedQuery
+                        .OrderBy(x => x.Calories == null)
+                        .ThenBy(x => x.Calories)
+                        .ThenBy(x => x.DisplayTitle)
+                        .ThenBy(x => x.Id),
+                    _ => rankedQuery
+                        .OrderByDescending(x => x.CanBeCookedNow)
+                        .ThenByDescending(x => x.ExpiringSavedCount)
+                        .ThenByDescending(x => x.MatchPercentage)
+                        .ThenBy(x => x.DisplayTitle)
+                        .ThenBy(x => x.Id)
                 };
 
-            var list = sorted.ToList();
+            var pagedScores = await orderedQuery
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync(ct);
+
+            if (pagedScores.Count == 0)
+            {
+                return ServiceResult<PagedResult<RecipeMatchDto>>.Success(new PagedResult<RecipeMatchDto>
+                {
+                    Items = [],
+                    TotalCount = totalCount,
+                    Page = page,
+                    PageSize = pageSize
+                });
+            }
+
+            var pagedIds = pagedScores.Select(x => x.Id).ToList();
+
+            var pagedIngredients = await _context.RecipeIngredients
+                .AsNoTracking()
+                .Where(i => pagedIds.Contains(i.RecipeId) && !i.IsOptional && !i.Product.Category.IsPantryStaple)
+                .Select(i => new
+                {
+                    i.RecipeId,
+                    i.ProductId,
+                    i.Quantity,
+                    i.Unit,
+                    ProductName = i.Product.Translations
+                        .Where(pt => pt.LanguageId == targetLangId)
+                        .Select(pt => pt.Name)
+                        .FirstOrDefault() ?? i.Product.Name,
+                    IsOwned = _context.PantryItems.Any(pi =>
+                        pi.UserId == userId &&
+                        pi.Status == PantryItemStatus.Active &&
+                        pi.ProductId == i.ProductId)
+                })
+                .ToListAsync(ct);
+
+            var pagedDiets = await _context.RecipeDiets
+                .AsNoTracking()
+                .Where(rd => pagedIds.Contains(rd.RecipeId))
+                .OrderBy(rd => rd.Diet.DisplayOrder)
+                .Select(rd => new
+                {
+                    rd.RecipeId,
+                    Diet = new DietDto
+                    {
+                        Id = rd.Diet.Id,
+                        Code = rd.Diet.Code,
+                        Name = rd.Diet.Translations
+                            .Where(t => t.LanguageId == targetLangId)
+                            .Select(t => t.Name)
+                            .FirstOrDefault() ?? rd.Diet.Name
+                    }
+                })
+                .ToListAsync(ct);
+
+            var favoriteRecipeIds = (await _context.UserRecipeInteractions
+                .AsNoTracking()
+                .Where(x => x.UserId == userId && pagedIds.Contains(x.RecipeId) && x.IsFavorite)
+                .Select(x => x.RecipeId)
+                .ToListAsync(ct))
+                .ToHashSet();
+
+            var ingredientsByRecipe = pagedIngredients
+                .GroupBy(i => i.RecipeId)
+                .ToDictionary(g => g.Key, g => g.ToList());
+
+            var dietsByRecipe = pagedDiets
+                .GroupBy(d => d.RecipeId)
+                .ToDictionary(g => g.Key, g => g.Select(x => x.Diet).ToList());
+
+            var items = new List<RecipeMatchDto>(pagedScores.Count);
+            foreach (var score in pagedScores)
+            {
+                ingredientsByRecipe.TryGetValue(score.Id, out var recipeIngredients);
+                recipeIngredients ??= [];
+
+                var owned = recipeIngredients
+                    .Where(i => i.IsOwned)
+                    .OrderByDescending(i => targetProductIds.Contains(i.ProductId))
+                    .ThenBy(i => i.ProductName)
+                    .ToList();
+
+                var missing = recipeIngredients
+                    .Where(i => !i.IsOwned)
+                    .OrderBy(i => i.ProductName)
+                    .Select(i => new MissingIngredientDto
+                    {
+                        ProductId = i.ProductId,
+                        ProductName = i.ProductName ?? "Składnik",
+                        Quantity = i.Quantity,
+                        Unit = i.Unit
+                    })
+                    .ToList();
+
+                dietsByRecipe.TryGetValue(score.Id, out var diets);
+
+                items.Add(new RecipeMatchDto
+                {
+                    RecipeId = score.Id,
+                    Title = score.DisplayTitle,
+                    ImageUrl = score.ImageUrl,
+                    PrepTimeMinutes = score.PrepTimeMinutes,
+                    Servings = score.Servings,
+                    Calories = score.Calories,
+                    Diets = diets ?? [],
+                    MatchPercentage = score.MatchPercentage,
+                    OwnedIngredientsCount = score.OwnedCount,
+                    TotalIngredientsCount = score.RequiredCount,
+                    ExpiringIngredientsSaved = score.ExpiringSavedCount,
+                    CanBeCookedNow = score.CanBeCookedNow,
+                    IsFavorite = favoriteRecipeIds.Contains(score.Id),
+                    IsCustom = score.IsCustom,
+                    UsedIngredientsSummary = string.Join(", ", owned.Take(3).Select(i => i.ProductName)),
+                    MissingIngredients = missing
+                });
+            }
 
             return ServiceResult<PagedResult<RecipeMatchDto>>.Success(new PagedResult<RecipeMatchDto>
             {
-                Items = list.Skip((page - 1) * pageSize).Take(pageSize).ToList(),
-                TotalCount = list.Count,
+                Items = items,
+                TotalCount = totalCount,
                 Page = page,
                 PageSize = pageSize
             });
         }
-        public async Task<ServiceResult<RecipeDetailDto>> GetByIdAsync(Guid recipeId, string lang = "pl")
+
+        public async Task<ServiceResult<RecipeDetailDto>> GetByIdAsync(
+            Guid userId,
+            Guid recipeId,
+            string lang = "pl",
+            CancellationToken ct = default)
         {
-            var userId = _currentUserService.UserId;
-            var normalizedLang = (lang ?? "pl").Trim().ToLowerInvariant();
-            var targetLangId = await _cache.GetLanguageIdAsync(_context, $"lang:recipes:{normalizedLang}", l => l.Code.ToLower() == normalizedLang);
+            var targetLangId = (await _localizationService.ResolveLanguageAsync(lang, ct)).Id;
 
             var recipe = await _context.Recipes
                 .AsNoTracking()
@@ -277,25 +373,24 @@ namespace Granary.Api.Services.Recipes
                         IsOwnedInPantry = _context.PantryItems.Any(pi => pi.UserId == userId && pi.Status == PantryItemStatus.Active && pi.ProductId == i.ProductId)
                     }).ToList()
                 })
-                .FirstOrDefaultAsync();
+                .FirstOrDefaultAsync(ct);
 
             return recipe != null
                 ? ServiceResult<RecipeDetailDto>.Success(recipe)
-                : ServiceResult<RecipeDetailDto>.Failure("Nie znaleziono wybranego przepisu.");
+                : ServiceResult<RecipeDetailDto>.NotFound("Recipe.NotFound", "Nie znaleziono wybranego przepisu.");
         }
 
-        public async Task<ServiceResult<bool>> ToggleFavoriteAsync(Guid recipeId)
+        public async Task<ServiceResult<bool>> ToggleFavoriteAsync(Guid userId, Guid recipeId, CancellationToken ct = default)
         {
-            var userId = _currentUserService.UserId;
-
             var recipeExists = await _context.Recipes
-                .AnyAsync(r => r.Id == recipeId && (r.CreatedByUserId == null || r.CreatedByUserId == userId));
+                .AnyAsync(r => r.Id == recipeId && (r.CreatedByUserId == null || r.CreatedByUserId == userId), ct);
 
             if (!recipeExists)
-                return ServiceResult<bool>.Failure("Przepis nie istnieje.");
+                return ServiceResult<bool>.NotFound("Recipe.NotFound", "Przepis nie istnieje.");
 
+            var now = _timeProvider.GetUtcNow().UtcDateTime;
             var interaction = await _context.UserRecipeInteractions
-                .FirstOrDefaultAsync(x => x.UserId == userId && x.RecipeId == recipeId);
+                .FirstOrDefaultAsync(x => x.UserId == userId && x.RecipeId == recipeId, ct);
 
             if (interaction == null)
             {
@@ -304,36 +399,45 @@ namespace Granary.Api.Services.Recipes
                     UserId = userId,
                     RecipeId = recipeId,
                     IsFavorite = true,
-                    FavoritedAt = DateTime.UtcNow,
-                    UpdatedAt = DateTime.UtcNow
+                    FavoritedAt = now,
+                    UpdatedAt = now
                 });
-                await _context.SaveChangesAsync();
+                await _context.SaveChangesAsync(ct);
                 return ServiceResult<bool>.Success(true);
             }
 
             interaction.IsFavorite = !interaction.IsFavorite;
-            interaction.FavoritedAt = interaction.IsFavorite ? DateTime.UtcNow : null;
-            interaction.UpdatedAt = DateTime.UtcNow;
+            interaction.FavoritedAt = interaction.IsFavorite ? now : null;
+            interaction.UpdatedAt = now;
 
             if (!interaction.IsFavorite && interaction.Vote == null)
                 _context.UserRecipeInteractions.Remove(interaction);
 
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(ct);
             return ServiceResult<bool>.Success(interaction.IsFavorite);
         }
 
-        public async Task<ServiceResult<VoteResultDto>> VoteRecipeAsync(Guid recipeId, bool isLike)
+        public async Task<ServiceResult<VoteResultDto>> VoteRecipeAsync(
+            Guid userId,
+            Guid recipeId,
+            bool isLike,
+            CancellationToken ct = default)
         {
-            var userId = _currentUserService.UserId;
+            var recipeOwner = await _context.Recipes
+                .AsNoTracking()
+                .Where(r => r.Id == recipeId && (r.CreatedByUserId == null || r.CreatedByUserId == userId))
+                .Select(r => new { r.CreatedByUserId })
+                .FirstOrDefaultAsync(ct);
 
-            var isOfficialRecipe = await _context.Recipes
-                .AnyAsync(r => r.Id == recipeId && r.CreatedByUserId == null);
+            if (recipeOwner == null)
+                return ServiceResult<VoteResultDto>.NotFound("Recipe.NotFound", "Nie znaleziono wybranego przepisu.");
 
-            if (!isOfficialRecipe)
-                return ServiceResult<VoteResultDto>.Failure("Głosowanie jest dostępne wyłącznie dla oficjalnych dań systemowych.");
+            if (recipeOwner.CreatedByUserId != null)
+                return ServiceResult<VoteResultDto>.Validation("Recipe.VoteOnlyOfficial", "Głosowanie jest dostępne wyłącznie dla oficjalnych dań systemowych.");
 
+            var now = _timeProvider.GetUtcNow().UtcDateTime;
             var interaction = await _context.UserRecipeInteractions
-                .FirstOrDefaultAsync(x => x.UserId == userId && x.RecipeId == recipeId);
+                .FirstOrDefaultAsync(x => x.UserId == userId && x.RecipeId == recipeId, ct);
 
             if (interaction == null)
             {
@@ -342,19 +446,19 @@ namespace Granary.Api.Services.Recipes
             }
 
             interaction.Vote = interaction.Vote == isLike ? null : isLike;
-            interaction.VotedAt = interaction.Vote.HasValue ? DateTime.UtcNow : null;
-            interaction.UpdatedAt = DateTime.UtcNow;
+            interaction.VotedAt = interaction.Vote.HasValue ? now : null;
+            interaction.UpdatedAt = now;
 
             if (!interaction.IsFavorite && interaction.Vote == null)
                 _context.UserRecipeInteractions.Remove(interaction);
 
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(ct);
 
             var votes = await _context.UserRecipeInteractions
                 .AsNoTracking()
                 .Where(x => x.RecipeId == recipeId && x.Vote != null)
                 .Select(x => x.Vote)
-                .ToListAsync();
+                .ToListAsync(ct);
 
             return ServiceResult<VoteResultDto>.Success(new VoteResultDto
             {
@@ -364,11 +468,13 @@ namespace Granary.Api.Services.Recipes
             });
         }
 
-        public async Task<ServiceResult<IEnumerable<DeductedIngredientDto>>> CookRecipeAsync(Guid recipeId, string lang = "pl")
+        public async Task<ServiceResult<IEnumerable<DeductedIngredientDto>>> CookRecipeAsync(
+            Guid userId,
+            Guid recipeId,
+            string lang = "pl",
+            CancellationToken ct = default)
         {
-            var userId = _currentUserService.UserId;
-            var normalizedLang = (lang ?? "pl").Trim().ToLowerInvariant();
-            var targetLangId = await _cache.GetLanguageIdAsync(_context, $"lang:recipes:{normalizedLang}", l => l.Code.ToLower() == normalizedLang);
+            var targetLangId = (await _localizationService.ResolveLanguageAsync(lang, ct)).Id;
 
             var recipe = await _context.Recipes
                 .AsNoTracking()
@@ -378,109 +484,269 @@ namespace Granary.Api.Services.Recipes
                 .Include(r => r.Ingredients)
                     .ThenInclude(i => i.Product)
                         .ThenInclude(p => p.Translations)
-                .FirstOrDefaultAsync(r => r.Id == recipeId && (r.CreatedByUserId == null || r.CreatedByUserId == userId));
+                .FirstOrDefaultAsync(r => r.Id == recipeId && (r.CreatedByUserId == null || r.CreatedByUserId == userId), ct);
 
             if (recipe == null)
-                return ServiceResult<IEnumerable<DeductedIngredientDto>>.Failure("Nie znaleziono wybranego przepisu.");
+                return ServiceResult<IEnumerable<DeductedIngredientDto>>.NotFound("Recipe.NotFound", "Nie znaleziono wybranego przepisu.");
 
-            var ingredientsToDeduct = recipe.Ingredients
+            var requirements = recipe.Ingredients
                 .Where(i => !i.IsOptional && !i.Product.Category.IsPantryStaple)
+                .Select(i =>
+                {
+                    var translation = i.Product.Translations.FirstOrDefault(t => t.LanguageId == targetLangId);
+                    return new PantryIngredientRequirement(
+                        i.ProductId,
+                        i.Quantity,
+                        translation?.Name ?? i.Product.Name,
+                        !string.IsNullOrWhiteSpace(translation?.Unit) ? translation.Unit! : i.Product.Unit);
+                })
                 .ToList();
 
-            if (!ingredientsToDeduct.Any())
-                return ServiceResult<IEnumerable<DeductedIngredientDto>>.Success(Enumerable.Empty<DeductedIngredientDto>());
-
-            var productIds = ingredientsToDeduct.Select(i => i.ProductId).Distinct().ToList();
-
-            var executionStrategy = _context.Database.CreateExecutionStrategy();
-            return await executionStrategy.ExecuteAsync(async () =>
+            if (requirements.Count == 0)
             {
-                await using var transaction = await _context.Database.BeginTransactionAsync();
-                try
+                return ServiceResult<IEnumerable<DeductedIngredientDto>>.Success(Enumerable.Empty<DeductedIngredientDto>());
+            }
+
+            var deductResult = await _pantryService.DeductIngredientsFifoAsync(userId, requirements, ct);
+            return deductResult.IsSuccess
+                ? ServiceResult<IEnumerable<DeductedIngredientDto>>.Success(deductResult.Data)
+                : ServiceResult<IEnumerable<DeductedIngredientDto>>.Failure(deductResult.Error);
+        }
+
+        public async Task<ServiceResult<RecipeDetailDto>> CreateCustomRecipeAsync(
+            Guid userId,
+            CreateCustomRecipeDto dto,
+            CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(dto.Title))
+                return ServiceResult<RecipeDetailDto>.Validation("Recipe.TitleRequired", "Nazwa przepisu nie może być pusta.");
+
+            var dietError = await RecipeDomainHelpers.ValidateDietIdsAsync(_context, dto.DietIds, ct);
+            if (dietError != null)
+                return ServiceResult<RecipeDetailDto>.Failure(dietError);
+
+            var imageResult = await _fileStorageService.ProcessImageAsync(dto.ImageUrl, null, "recipes", ct);
+            if (imageResult.IsFailure)
+            {
+                return ServiceResult<RecipeDetailDto>.Failure(imageResult.Error);
+            }
+
+            var recipeId = Guid.NewGuid();
+            var ingredientsResult = await BuildCustomIngredientsAsync(recipeId, dto, userId, ct);
+            if (ingredientsResult.IsFailure)
+            {
+                if (_fileStorageService.IsManagedUrl(imageResult.Data))
                 {
-                    var pantryItems = await _context.PantryItems
-                        .Where(pi => pi.UserId == userId && pi.Status == PantryItemStatus.Active && productIds.Contains(pi.ProductId))
-                        .OrderBy(pi => pi.ExpirationDate)
-                        .ThenBy(pi => pi.CreatedAt)
-                        .ToListAsync();
+                    await _fileStorageService.DeleteFileAsync(imageResult.Data, ct);
+                }
 
-                    var deductedResults = new List<DeductedIngredientDto>();
+                return ServiceResult<RecipeDetailDto>.Failure(ingredientsResult.Error);
+            }
 
-                    foreach (var ingredient in ingredientsToDeduct)
+            var now = _timeProvider.GetUtcNow().UtcDateTime;
+
+            var recipe = new Recipe
+            {
+                Id = recipeId,
+                Title = dto.Title.Trim(),
+                ImageUrl = imageResult.Data,
+                Instructions = RecipeDomainHelpers.FormatInstructions(dto.Steps),
+                PrepTimeMinutes = dto.PrepTimeMinutes > 0 ? dto.PrepTimeMinutes : 15,
+                Servings = dto.Servings > 0 ? dto.Servings : 1,
+                Calories = dto.Calories,
+                CreatedByUserId = userId,
+                CreatedAt = now,
+                Ingredients = ingredientsResult.Data,
+                RecipeDiets = RecipeDomainHelpers.BuildRecipeDiets(recipeId, dto.DietIds)
+            };
+
+            _context.Recipes.Add(recipe);
+            _context.UserRecipeInteractions.Add(new UserRecipeInteraction
+            {
+                UserId = userId,
+                RecipeId = recipe.Id,
+                IsFavorite = true,
+                FavoritedAt = now,
+                UpdatedAt = now
+            });
+
+            await _context.SaveChangesAsync(ct);
+            return await GetByIdAsync(userId, recipe.Id, ct: ct);
+        }
+
+        public async Task<ServiceResult<RecipeDetailDto>> UpdateCustomRecipeAsync(
+            Guid userId,
+            Guid recipeId,
+            CreateCustomRecipeDto dto,
+            CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(dto.Title))
+                return ServiceResult<RecipeDetailDto>.Validation("Recipe.TitleRequired", "Nazwa przepisu nie może być pusta.");
+
+            var recipe = await _context.Recipes
+                .Include(r => r.Ingredients)
+                .Include(r => r.RecipeDiets)
+                .FirstOrDefaultAsync(r => r.Id == recipeId, ct);
+
+            if (recipe == null)
+                return ServiceResult<RecipeDetailDto>.NotFound("Recipe.NotFound", "Przepis nie istnieje.");
+
+            if (recipe.CreatedByUserId != userId)
+                return ServiceResult<RecipeDetailDto>.Failure(Errors.CommonErrors.Forbidden("Brak uprawnień do edycji tego przepisu."));
+
+            var dietError = await RecipeDomainHelpers.ValidateDietIdsAsync(_context, dto.DietIds, ct);
+            if (dietError != null)
+                return ServiceResult<RecipeDetailDto>.Failure(dietError);
+
+            var previousProductIds = recipe.Ingredients
+                .Select(i => i.ProductId)
+                .Distinct()
+                .ToList();
+
+            var newIngredientsResult = await BuildCustomIngredientsAsync(recipe.Id, dto, userId, ct);
+            if (newIngredientsResult.IsFailure)
+            {
+                return ServiceResult<RecipeDetailDto>.Failure(newIngredientsResult.Error);
+            }
+
+            var imageResult = await _fileStorageService.ProcessImageAsync(dto.ImageUrl, recipe.ImageUrl, "recipes", ct);
+            if (imageResult.IsFailure)
+            {
+                return ServiceResult<RecipeDetailDto>.Failure(imageResult.Error);
+            }
+
+            recipe.ImageUrl = imageResult.Data;
+            recipe.Title = dto.Title.Trim();
+            recipe.Instructions = RecipeDomainHelpers.FormatInstructions(dto.Steps, recipe.Instructions);
+            recipe.PrepTimeMinutes = dto.PrepTimeMinutes > 0 ? dto.PrepTimeMinutes : recipe.PrepTimeMinutes;
+            recipe.Servings = dto.Servings > 0 ? dto.Servings : recipe.Servings;
+            recipe.Calories = dto.Calories;
+
+            _context.RecipeIngredients.RemoveRange(recipe.Ingredients);
+            _context.RecipeIngredients.AddRange(newIngredientsResult.Data);
+
+            _context.RecipeDiets.RemoveRange(recipe.RecipeDiets);
+            var newDiets = RecipeDomainHelpers.BuildRecipeDiets(recipe.Id, dto.DietIds);
+            if (newDiets.Count > 0)
+            {
+                _context.RecipeDiets.AddRange(newDiets);
+            }
+
+            await _context.SaveChangesAsync(ct);
+
+            await _catalogService.TryCleanupOrphanedCustomProductsAsync(previousProductIds, userId, ct);
+
+            return await GetByIdAsync(userId, recipe.Id, ct: ct);
+        }
+
+        public async Task<ServiceResult<bool>> DeleteRecipeAsync(Guid userId, Guid recipeId, CancellationToken ct = default)
+        {
+            var recipe = await _context.Recipes
+                .Include(r => r.Ingredients)
+                .Include(r => r.Translations)
+                .Include(r => r.RecipeDiets)
+                .FirstOrDefaultAsync(r => r.Id == recipeId, ct);
+
+            if (recipe == null)
+                return ServiceResult<bool>.NotFound("Recipe.NotFound", "Przepis nie istnieje.");
+
+            if (recipe.CreatedByUserId != userId)
+                return ServiceResult<bool>.Failure(Errors.CommonErrors.Forbidden("Brak uprawnień do usunięcia tego przepisu."));
+
+            var ingredientProductIds = recipe.Ingredients.Select(i => i.ProductId).Distinct().ToList();
+
+            await RecipeDomainHelpers.DeleteRecipeCascadeAsync(_context, _fileStorageService, recipe, ct);
+            await _catalogService.TryCleanupOrphanedCustomProductsAsync(ingredientProductIds, userId, ct);
+
+            return ServiceResult<bool>.Success(true);
+        }
+
+        private async Task<ServiceResult<List<RecipeIngredient>>> BuildCustomIngredientsAsync(
+            Guid recipeId,
+            CreateCustomRecipeDto dto,
+            Guid userId,
+            CancellationToken ct)
+        {
+            var validInputs = (dto.Ingredients ?? [])
+                .Where(i => !string.IsNullOrWhiteSpace(i.Name))
+                .Select(i =>
+                {
+                    var (parsedQty, parsedUnit) = RecipeDomainHelpers.ParseQuantityAndUnit(i.Quantity);
+                    return (Dto: i, Qty: parsedQty, Unit: parsedUnit);
+                })
+                .ToList();
+
+            if (validInputs.Count == 0)
+            {
+                return ServiceResult<List<RecipeIngredient>>.Success([]);
+            }
+
+            var explicitIds = validInputs
+                .Where(x => x.Dto.ProductId is { } pid && pid != Guid.Empty)
+                .Select(x => x.Dto.ProductId!.Value)
+                .Distinct()
+                .ToList();
+
+            var visibleExplicitProductIds = explicitIds.Count > 0
+                ? await _catalogService.GetVisibleProductIdsAsync(explicitIds, userId, ct)
+                : new HashSet<Guid>();
+
+            var unresolvedIndexes = new List<int>();
+            var resolutionRequests = new List<CustomProductResolutionItem>();
+            for (var i = 0; i < validInputs.Count; i++)
+            {
+                var input = validInputs[i];
+                if (input.Dto.ProductId is { } pid && pid != Guid.Empty)
+                {
+                    if (!visibleExplicitProductIds.Contains(pid))
                     {
-                        var matchingPantry = pantryItems.Where(pi => pi.ProductId == ingredient.ProductId && pi.Quantity > 0).ToList();
-                        if (!matchingPantry.Any()) continue;
-
-                        var remainingNeeded = ingredient.Quantity;
-                        decimal totalDeducted = 0;
-
-                        foreach (var item in matchingPantry)
-                        {
-                            if (remainingNeeded <= 0) break;
-
-                            var toDeduct = Math.Min(item.Quantity, remainingNeeded);
-                            item.Quantity -= toDeduct;
-                            item.UpdatedAt = DateTime.UtcNow;
-
-                            if (item.Quantity <= 0)
-                            {
-                                item.Quantity = 0;
-                                item.Status = PantryItemStatus.Consumed;
-                                item.ResolvedAt = DateTime.UtcNow;
-                            }
-
-                            remainingNeeded -= toDeduct;
-                            totalDeducted += toDeduct;
-                        }
-
-                        if (totalDeducted > 0)
-                        {
-                            var name = ingredient.Product.Translations.FirstOrDefault(t => t.LanguageId == targetLangId)?.Name
-                                       ?? ingredient.Product.Name;
-
-                            deductedResults.Add(new DeductedIngredientDto
-                            {
-                                ProductId = ingredient.ProductId,
-                                ProductName = name,
-                                Quantity = totalDeducted,
-                                Unit = ingredient.Product.Unit
-                            });
-                        }
+                        return ServiceResult<List<RecipeIngredient>>.NotFound(
+                            "Product.NotFound",
+                            $"Wybrany produkt o ID '{pid}' nie istnieje.");
                     }
 
-                    await _context.SaveChangesAsync();
-                    await transaction.CommitAsync();
-
-                    return ServiceResult<IEnumerable<DeductedIngredientDto>>.Success(deductedResults);
+                    continue;
                 }
-                catch (Exception ex)
+
+                unresolvedIndexes.Add(i);
+                resolutionRequests.Add(new CustomProductResolutionItem(input.Dto.Name, Unit: input.Unit));
+            }
+
+            var resolvedByIndex = new Dictionary<int, Guid>();
+            if (resolutionRequests.Count > 0)
+            {
+                var resolvedResult = await _catalogService.ResolveOrCreateProductsAsync(resolutionRequests, userId, ct);
+                if (resolvedResult.IsFailure)
                 {
-                    await transaction.RollbackAsync();
-                    _logger.LogError(ex, "Błąd podczas odliczania składników dla przepisu {RecipeId}", recipeId);
-                    return ServiceResult<IEnumerable<DeductedIngredientDto>>.Failure("Wystąpił błąd podczas aktualizacji spiżarni.");
+                    return ServiceResult<List<RecipeIngredient>>.Failure(resolvedResult.Error);
                 }
-            });
-        }
-        public async Task<ServiceResult<IEnumerable<DietDto>>> GetDietsAsync(string lang = "pl")
-        {
-            var normalizedLang = (lang ?? "pl").Trim().ToLowerInvariant();
 
-            var diets = await _context.Diets
-                .AsNoTracking()
-                .OrderBy(d => d.DisplayOrder)
-                .Select(d => new DietDto
+                for (var j = 0; j < unresolvedIndexes.Count; j++)
                 {
-                    Id = d.Id,
-                    Code = d.Code,
-                    Name = d.Translations
-                        .Where(t => t.Language.Code.ToLower() == normalizedLang)
-                        .Select(t => t.Name)
-                        .FirstOrDefault() ?? d.Name
-                })
-                .ToListAsync();
+                    resolvedByIndex[unresolvedIndexes[j]] = resolvedResult.Data[j].ProductId;
+                }
+            }
 
-            return ServiceResult<IEnumerable<DietDto>>.Success(diets);
+            var ingredients = new List<RecipeIngredient>(validInputs.Count);
+            for (var i = 0; i < validInputs.Count; i++)
+            {
+                var input = validInputs[i];
+                var productId = input.Dto.ProductId is { } pid && visibleExplicitProductIds.Contains(pid)
+                    ? pid
+                    : resolvedByIndex[i];
+
+                ingredients.Add(new RecipeIngredient
+                {
+                    Id = Guid.NewGuid(),
+                    RecipeId = recipeId,
+                    ProductId = productId,
+                    Quantity = input.Qty,
+                    Unit = input.Unit,
+                    IsOptional = false
+                });
+            }
+
+            return ServiceResult<List<RecipeIngredient>>.Success(ingredients);
         }
-
     }
 }

@@ -1,31 +1,49 @@
-﻿using System.Net.Http.Headers;
-using System.Text;
-using System.Text.Json;
+using Granary.Api.Models.Dto.Recipes;
+using System.Text.Json.Serialization;
+using Granary.Api.Services.Errors;
+using Granary.Api.Services.Results;
 
 namespace Granary.Api.Services.Ai
 {
     public interface IAiImageService
     {
-        Task<(bool IsValid, string ImageUrl, string? ErrorMessage)> GenerateRecipeImageAsync(string recipeTitle);
-        Task<(bool IsValid, string ImageUrl, string? ErrorMessage)> GenerateProductImageAsync(string productName);
+        Task<ServiceResult<GeneratedRecipeImageDto>> GenerateRecipeImageAsync(
+            string? recipeTitle,
+            CancellationToken ct = default);
+
+        Task<ServiceResult<string>> GenerateProductImageAsync(
+            string? productName,
+            CancellationToken ct = default);
     }
 
     public class AiImageService : IAiImageService
     {
-        private readonly HttpClient _httpClient;
-        private readonly IConfiguration _config;
-        private readonly ILogger<AiImageService> _logger;
+        private const string NegativePrompt =
+            "nsfw, ugly, dirty, human, face, text, logo, watermark, bad quality, messy";
 
-        public AiImageService(HttpClient httpClient, IConfiguration config, ILogger<AiImageService> logger)
+        private readonly IGroqClient _groqClient;
+        private readonly IPollinationsImageClient _pollinationsClient;
+
+        public AiImageService(
+            IGroqClient groqClient,
+            IPollinationsImageClient pollinationsClient)
         {
-            _httpClient = httpClient;
-            _config = config;
-            _logger = logger;
+            _groqClient = groqClient;
+            _pollinationsClient = pollinationsClient;
         }
 
-        public Task<(bool IsValid, string ImageUrl, string? ErrorMessage)> GenerateRecipeImageAsync(string recipeTitle)
+        public async Task<ServiceResult<GeneratedRecipeImageDto>> GenerateRecipeImageAsync(
+            string? recipeTitle,
+            CancellationToken ct = default)
         {
-            var systemPrompt = @"
+            if (string.IsNullOrWhiteSpace(recipeTitle))
+            {
+                return ServiceResult<GeneratedRecipeImageDto>.Validation(
+                    "Recipe.TitleRequired",
+                    "Tytuł przepisu jest wymagany.");
+            }
+
+            const string systemPrompt = @"
 Jesteś moderatorem bezpieczeństwa i ekspertem od fotografii kulinarnej dla aplikacji Zero-Waste.
 Oceń nazwę dania wpisanego przez użytkownika:
 1. Jeśli zawiera wulgaryzmy, przemoc, NSFW lub PRZEDMIOTY NIEJADALNE/ŚMIECI:
@@ -37,12 +55,24 @@ Oceń nazwę dania wpisanego przez użytkownika:
 
 Zwróć WYŁĄCZNIE czysty JSON.";
 
-            return GenerateImageCoreAsync(recipeTitle, systemPrompt, width: 700, height: 450);
+            var imageResult = await GenerateImageCoreAsync(recipeTitle, systemPrompt, width: 700, height: 450, ct);
+            return imageResult.IsSuccess
+                ? ServiceResult<GeneratedRecipeImageDto>.Success(new GeneratedRecipeImageDto(imageResult.Data))
+                : ServiceResult<GeneratedRecipeImageDto>.Failure(imageResult.Error);
         }
 
-        public Task<(bool IsValid, string ImageUrl, string? ErrorMessage)> GenerateProductImageAsync(string productName)
+        public Task<ServiceResult<string>> GenerateProductImageAsync(
+            string? productName,
+            CancellationToken ct = default)
         {
-            var systemPrompt = @"
+            if (string.IsNullOrWhiteSpace(productName))
+            {
+                return Task.FromResult(ServiceResult<string>.Validation(
+                    "Pantry.ProductNameRequired",
+                    "Nazwa produktu jest wymagana."));
+            }
+
+            const string systemPrompt = @"
 Jesteś moderatorem bezpieczeństwa i ekspertem od fotografii produktowej e-commerce dla spiżarni.
 Oceń nazwę artykułu spożywczego/składnika:
 1. Jeśli zawiera wulgaryzmy, przemoc, NSFW lub PRZEDMIOTY NIEJADALNE/ŚMIECI:
@@ -54,79 +84,56 @@ Oceń nazwę artykułu spożywczego/składnika:
 
 Zwróć WYŁĄCZNIE czysty JSON.";
 
-            return GenerateImageCoreAsync(productName, systemPrompt, width: 500, height: 500);
+            return GenerateImageCoreAsync(productName, systemPrompt, width: 500, height: 500, ct);
         }
 
-        private async Task<(bool IsValid, string ImageUrl, string? ErrorMessage)> GenerateImageCoreAsync(
+        private async Task<ServiceResult<string>> GenerateImageCoreAsync(
             string itemName,
             string systemPrompt,
             int width,
-            int height)
+            int height,
+            CancellationToken ct)
         {
-            var groqApiKey = _config["Groq:ApiKey"]
-                          ?? _config["GROQ_API_KEY"]
-                          ?? Environment.GetEnvironmentVariable("GROQ_API_KEY");
+            var moderationResult = await _groqClient.CompleteChatJsonAsync<ModerationPromptResult>(
+                systemPrompt,
+                $"Nazwa: {itemName}",
+                upstreamErrorMessage: "Błąd komunikacji z modelem AI.",
+                ct: ct);
 
-            if (string.IsNullOrWhiteSpace(groqApiKey))
+            if (moderationResult.IsFailure)
             {
-                return (false, string.Empty, "Brak skonfigurowanego klucza Groq.");
+                return ServiceResult<string>.Failure(moderationResult.Error);
             }
 
-            var pollinationsKey = _config["Pollinations:ApiKey"]
-                               ?? _config["POLLINATIONS_API_KEY"]
-                               ?? Environment.GetEnvironmentVariable("POLLINATIONS_API_KEY");
-
-            var requestBody = new
+            if (!moderationResult.Data.IsValid)
             {
-                model = "openai/gpt-oss-20b",
-                messages = new[]
-                {
-                    new { role = "system", content = systemPrompt },
-                    new { role = "user", content = $"Nazwa: {itemName}" }
-                },
-                temperature = 0.1
-            };
-
-            var request = new HttpRequestMessage(HttpMethod.Post, "https://api.groq.com/openai/v1/chat/completions");
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", groqApiKey.Trim());
-            request.Content = new StringContent(JsonSerializer.Serialize(requestBody), Encoding.UTF8, "application/json");
-
-            var response = await _httpClient.SendAsync(request);
-            if (!response.IsSuccessStatusCode)
-            {
-                var errorContent = await response.Content.ReadAsStringAsync();
-                _logger.LogError("Błąd Groq przy generowaniu promptu ({StatusCode}): {Error}", response.StatusCode, errorContent);
-                return (false, string.Empty, "Błąd komunikacji z modelem AI.");
+                return ServiceResult<string>.Failure(ServiceError.Validation(
+                    "AiImage.ModerationRejected",
+                    "Podana nazwa nie jest artykułem spożywczym lub narusza zasady bezpieczeństwa."));
             }
 
-            var jsonResponse = await response.Content.ReadAsStringAsync();
-            using var doc = JsonDocument.Parse(jsonResponse);
-            var content = doc.RootElement.GetProperty("choices")[0].GetProperty("message").GetProperty("content").GetString() ?? string.Empty;
+            var promptText = string.IsNullOrWhiteSpace(moderationResult.Data.Prompt)
+                ? itemName
+                : moderationResult.Data.Prompt;
 
-            var jsonStart = content.IndexOf('{');
-            var jsonEnd = content.LastIndexOf('}');
-            if (jsonStart >= 0 && jsonEnd > jsonStart)
+            var imageRequest = new PollinationsImageRequest(
+                promptText,
+                width,
+                height,
+                Random.Shared.Next(100000, 999999),
+                NegativePrompt);
+
+            var imageResult = await _pollinationsClient.FetchImageAsync(imageRequest, ct);
+            if (imageResult.IsFailure)
             {
-                content = content.Substring(jsonStart, jsonEnd - jsonStart + 1);
+                return ServiceResult<string>.Failure(imageResult.Error);
             }
 
-            using var resultDoc = JsonDocument.Parse(content);
-            var isValid = resultDoc.RootElement.GetProperty("isValid").GetBoolean();
-
-            if (!isValid)
-            {
-                return (false, string.Empty, "Podana nazwa nie jest artykułem spożywczym lub narusza zasady bezpieczeństwa.");
-            }
-
-            var promptText = resultDoc.RootElement.GetProperty("prompt").GetString() ?? itemName;
-            var encodedPrompt = Uri.EscapeDataString(promptText);
-            var negative = Uri.EscapeDataString("nsfw, ugly, dirty, human, face, text, logo, watermark, bad quality, messy");
-            var seed = Random.Shared.Next(100000, 999999);
-
-            var keyParam = !string.IsNullOrWhiteSpace(pollinationsKey) ? $"&key={pollinationsKey.Trim()}" : string.Empty;
-            var finalUrl = $"https://image.pollinations.ai/prompt/{encodedPrompt}?width={width}&height={height}&model=turbo&seed={seed}&nologo=true&safe=true&negative={negative}{keyParam}";
-
-            return (true, finalUrl, null);
+            var base64 = Convert.ToBase64String(imageResult.Data.Bytes);
+            return ServiceResult<string>.Success($"data:{imageResult.Data.ContentType};base64,{base64}");
         }
+
+        [method: JsonConstructor]
+        private sealed record ModerationPromptResult(bool IsValid, string? Prompt);
     }
 }

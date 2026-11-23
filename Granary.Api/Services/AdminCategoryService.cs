@@ -9,13 +9,15 @@ namespace Granary.Api.Services
     public interface IAdminCategoryService
     {
         Task<ServiceResult<IEnumerable<CategoryDto>>> GetAllForAdminAsync();
-        Task<ServiceResult<CategoryDto>> UpdateAsync(Guid id, UpdateCategoryDto dto);
-        Task<ServiceResult<CategoryDto>> UpdateAsync(Guid id, UpdateCategoryJsonDto dto);
+        Task<ServiceResult<CategoryDto>> UpdateAsync(
+            Guid id,
+            UpdateCategoryJsonDto dto,
+            UploadedFile? imageFile = null,
+            CancellationToken ct = default);
     }
 
     public class AdminCategoryService : IAdminCategoryService
     {
-        private const long MaxImageSizeBytes = 5 * 1024 * 1024;
         private readonly GranaryDbContext _context;
         private readonly IFileStorageService _fileStorageService;
 
@@ -44,78 +46,88 @@ namespace Granary.Api.Services
             return ServiceResult<IEnumerable<CategoryDto>>.Success(categories);
         }
 
-        public Task<ServiceResult<CategoryDto>> UpdateAsync(Guid id, UpdateCategoryJsonDto dto)
-        {
-            return UpdateAsync(id, new UpdateCategoryDto
-            {
-                Name = dto.Name,
-                DisplayOrder = dto.DisplayOrder,
-                ImageUrl = dto.ImageUrl,
-                IsPantryStaple = dto.IsPantryStaple
-            });
-        }
-
-        public async Task<ServiceResult<CategoryDto>> UpdateAsync(Guid id, UpdateCategoryDto dto)
+        public async Task<ServiceResult<CategoryDto>> UpdateAsync(
+            Guid id,
+            UpdateCategoryJsonDto dto,
+            UploadedFile? imageFile = null,
+            CancellationToken ct = default)
         {
             var name = dto.Name?.Trim();
             if (string.IsNullOrWhiteSpace(name) || name.Length > 100)
             {
-                return ServiceResult<CategoryDto>.Failure("Nazwa kategorii jest wymagana i może mieć maksymalnie 100 znaków.");
+                return ServiceResult<CategoryDto>.Validation("Category.InvalidName", "Nazwa kategorii jest wymagana i może mieć maksymalnie 100 znaków.");
             }
             if (dto.DisplayOrder < 0)
             {
-                return ServiceResult<CategoryDto>.Failure("Kolejność wyświetlania nie może być ujemna.");
+                return ServiceResult<CategoryDto>.Validation("Category.InvalidDisplayOrder", "Kolejność wyświetlania nie może być ujemna.");
             }
 
-            var category = await _context.Categories.FirstOrDefaultAsync(item => item.Id == id);
+            var category = await _context.Categories
+                .Include(item => item.Translations)
+                .FirstOrDefaultAsync(item => item.Id == id, ct);
             if (category == null)
             {
-                return ServiceResult<CategoryDto>.Failure("Nie znaleziono kategorii.");
+                return ServiceResult<CategoryDto>.NotFound("Category.NotFound", "Nie znaleziono kategorii.");
             }
 
             string? imageUrl;
-            var oldImageToDelete = (string?)null;
-            if (dto.ImageFile is { Length: > 0 } imageFile)
+            if (imageFile is not null)
             {
-                if (!imageFile.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                var (validatedImage, imageError) = await RasterImageValidator.ReadAndValidateAsync(imageFile, ct);
+                if (validatedImage is null)
                 {
-                    return ServiceResult<CategoryDto>.Failure("Przesłany plik nie jest obrazem.");
+                    return ServiceResult<CategoryDto>.Failure(
+                        RasterImageValidator.MapValidationError(
+                            imageError,
+                            empty: ("Category.ImageEmpty", "Przesłany plik obrazu jest pusty."),
+                            tooLarge: ("Category.ImageTooLarge", "Obraz kategorii może mieć maksymalnie 5 MB."),
+                            invalidType: ("Category.InvalidImageType", "Dozwolone są wyłącznie obrazy JPEG, PNG lub WebP.")));
                 }
 
-                if (imageFile.Length > MaxImageSizeBytes)
-                {
-                    return ServiceResult<CategoryDto>.Failure("Obraz kategorii może mieć maksymalnie 5 MB.");
-                }
+                await using var imageStream = new MemoryStream(validatedImage.Bytes);
+                imageUrl = await _fileStorageService.SaveStreamAsync(
+                    imageStream,
+                    validatedImage.ContentType,
+                    $"category{validatedImage.Extension}",
+                    "categories",
+                    ct);
 
-                await using var stream = new MemoryStream();
-                await imageFile.CopyToAsync(stream);
-                var imageData = $"data:{imageFile.ContentType};base64,{Convert.ToBase64String(stream.ToArray())}";
-                imageUrl = await _fileStorageService.ProcessImageAsync(imageData, category.ImageUrl, "categories");
-
-                if (imageUrl == imageData || string.IsNullOrWhiteSpace(imageUrl))
+                if (string.IsNullOrWhiteSpace(imageUrl))
                 {
-                    return ServiceResult<CategoryDto>.Failure("Nie udało się zapisać obrazu kategorii.");
+                    return ServiceResult<CategoryDto>.Failure(
+                        Errors.ServiceError.External("Storage.UploadFailed", "Nie udało się zapisać obrazu kategorii."));
                 }
             }
             else if (string.IsNullOrWhiteSpace(dto.ImageUrl))
             {
-                imageUrl = await _fileStorageService.ProcessImageAsync(null, category.ImageUrl, "categories");
+                imageUrl = null;
             }
             else
             {
-                if (dto.ImageUrl.Length > 500 ||
-                    !Uri.TryCreate(dto.ImageUrl, UriKind.Absolute, out var imageUri) ||
-                    (imageUri.Scheme != Uri.UriSchemeHttp && imageUri.Scheme != Uri.UriSchemeHttps))
+                var trimmedImageUrl = dto.ImageUrl.Trim();
+                var isPreservedExisting = string.Equals(trimmedImageUrl, category.ImageUrl?.Trim(), StringComparison.Ordinal);
+                var isManagedOrLocal = _fileStorageService.IsManagedUrl(trimmedImageUrl)
+                    || FileStorageServiceBase.IsSafeLocalAssetPath(trimmedImageUrl);
+                var isSafeHttps = Uri.TryCreate(trimmedImageUrl, UriKind.Absolute, out var imageUri)
+                    && imageUri.Scheme == Uri.UriSchemeHttps
+                    && string.IsNullOrEmpty(imageUri.UserInfo);
+
+                if (trimmedImageUrl.Length > 500 || (!isPreservedExisting && !isManagedOrLocal && !isSafeHttps))
                 {
-                    return ServiceResult<CategoryDto>.Failure("Podaj poprawny adres obrazu zaczynający się od http:// lub https://.");
+                    return ServiceResult<CategoryDto>.Validation("Category.InvalidImageUrl", "Podaj poprawny adres obrazu zaczynający się od https://.");
                 }
 
-                imageUrl = dto.ImageUrl;
-                if (!string.Equals(category.ImageUrl, imageUrl, StringComparison.Ordinal) &&
-                    category.ImageUrl?.Contains("supabase.co", StringComparison.OrdinalIgnoreCase) == true)
-                {
-                    oldImageToDelete = category.ImageUrl;
-                }
+                imageUrl = trimmedImageUrl;
+            }
+
+            var oldImageToDelete = !string.Equals(category.ImageUrl?.Trim(), imageUrl, StringComparison.OrdinalIgnoreCase)
+                && _fileStorageService.IsManagedUrl(category.ImageUrl)
+                ? category.ImageUrl
+                : null;
+
+            if (!string.Equals(category.Name, name, StringComparison.Ordinal) && category.Translations.Count > 0)
+            {
+                _context.CategoryTranslations.RemoveRange(category.Translations);
             }
 
             category.Name = name;
@@ -123,10 +135,10 @@ namespace Granary.Api.Services
             category.ImageUrl = imageUrl;
             category.IsPantryStaple = dto.IsPantryStaple;
 
-            await _context.SaveChangesAsync();
+            await _context.SaveChangesAsync(ct);
             if (oldImageToDelete != null)
             {
-                _fileStorageService.DeleteFile(oldImageToDelete);
+                await _fileStorageService.DeleteFileAsync(oldImageToDelete, ct);
             }
 
             return ServiceResult<CategoryDto>.Success(new CategoryDto

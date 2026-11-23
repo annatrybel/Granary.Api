@@ -1,11 +1,25 @@
-﻿namespace Granary.Api.Services.Storage
+using Granary.Api.Services.Results;
+
+namespace Granary.Api.Services.Storage;
+
+public interface IFileStorageService
 {
-    public interface IFileStorageService
-    {
-        Task<string?> SaveFileAsync(IFormFile file, string subfolder = "avatars");
-        Task<string?> SaveImageFromUrlAsync(string imageUrl, string subfolder = "recipes");
-        Task<string?> SaveBase64ImageAsync(string base64Data, string subfolder = "products");
-        void DeleteFile(string? storagePathOrUrl);
-        Task<string?> ProcessImageAsync(string? newImageUrl, string? oldImageUrl = null, string subfolder = "images");
-    }
+    Task<string?> SaveStreamAsync(
+        Stream content,
+        string contentType,
+        string fileName,
+        string subfolder = "avatars",
+        CancellationToken ct = default);
+
+    Task DeleteFileAsync(
+        string? storagePathOrUrl,
+        CancellationToken ct = default);
+
+    Task<ServiceResult<string?>> ProcessImageAsync(
+        string? newImageUrl,
+        string? oldImageUrl = null,
+        string subfolder = "images",
+        CancellationToken ct = default);
+
+    bool IsManagedUrl(string? url);
 }

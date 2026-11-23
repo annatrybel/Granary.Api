@@ -1,5 +1,4 @@
-﻿using Granary.Api.Models.Dto;
-using Granary.Api.Models.Dto.Granary.Api.Models.Dto.Recipes;
+using Granary.Api.Models.Dto;
 using Granary.Api.Models.Dto.Recipes;
 using Granary.Api.Services.Results;
 
@@ -7,11 +6,14 @@ namespace Granary.Api.Services.Interfaces
 {
     public interface IRecipeService
     {
-        Task<ServiceResult<IEnumerable<DietDto>>> GetDietsAsync(string lang = "pl"); // <-- NOWA METODA
-        Task<ServiceResult<PagedResult<RecipeMatchDto>>> GetFilteredRecipesAsync(RecipeFilterQueryDto filter);
-        Task<ServiceResult<RecipeDetailDto>> GetByIdAsync(Guid recipeId, string lang = "pl");
-        Task<ServiceResult<bool>> ToggleFavoriteAsync(Guid recipeId);
-        Task<ServiceResult<VoteResultDto>> VoteRecipeAsync(Guid recipeId, bool isLike);
-        Task<ServiceResult<IEnumerable<DeductedIngredientDto>>> CookRecipeAsync(Guid recipeId, string lang = "pl");
+        Task<ServiceResult<IEnumerable<DietDto>>> GetDietsAsync(string lang = "pl", CancellationToken ct = default);
+        Task<ServiceResult<PagedResult<RecipeMatchDto>>> GetFilteredRecipesAsync(Guid userId, RecipeFilterQueryDto filter, CancellationToken ct = default);
+        Task<ServiceResult<RecipeDetailDto>> GetByIdAsync(Guid userId, Guid recipeId, string lang = "pl", CancellationToken ct = default);
+        Task<ServiceResult<bool>> ToggleFavoriteAsync(Guid userId, Guid recipeId, CancellationToken ct = default);
+        Task<ServiceResult<VoteResultDto>> VoteRecipeAsync(Guid userId, Guid recipeId, bool isLike, CancellationToken ct = default);
+        Task<ServiceResult<IEnumerable<DeductedIngredientDto>>> CookRecipeAsync(Guid userId, Guid recipeId, string lang = "pl", CancellationToken ct = default);
+        Task<ServiceResult<RecipeDetailDto>> CreateCustomRecipeAsync(Guid userId, CreateCustomRecipeDto dto, CancellationToken ct = default);
+        Task<ServiceResult<RecipeDetailDto>> UpdateCustomRecipeAsync(Guid userId, Guid recipeId, CreateCustomRecipeDto dto, CancellationToken ct = default);
+        Task<ServiceResult<bool>> DeleteRecipeAsync(Guid userId, Guid recipeId, CancellationToken ct = default);
     }
 }

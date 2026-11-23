@@ -1,4 +1,5 @@
-﻿using Granary.Api.Models;
+﻿using Granary.Api.Extensions;
+using Granary.Api.Models;
 using Granary.Api.Models.DatabaseModels;
 using Granary.Api.Models.Dto;
 using Granary.Api.Models.Dto.Users;
@@ -7,7 +8,6 @@ using Granary.Api.Services.Interfaces;
 using Granary.Api.Services.Results;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
-using System.Security.Claims;
 
 namespace Granary.Api.Services.Auth
 {
@@ -18,7 +18,8 @@ namespace Granary.Api.Services.Auth
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly RoleManager<IdentityRole<Guid>> _roleManager;
         private readonly IEmailService _emailService;
-        private readonly IConfiguration _configuration;
+        private readonly IFrontendUrlBuilder _frontendUrlBuilder;
+        private readonly TimeProvider _timeProvider;
 
         private const string ObjectName = "User";
 
@@ -28,14 +29,16 @@ namespace Granary.Api.Services.Auth
             UserManager<ApplicationUser> userManager,
             RoleManager<IdentityRole<Guid>> roleManager,
             IEmailService emailService,
-            IConfiguration configuration)
+            IFrontendUrlBuilder frontendUrlBuilder,
+            TimeProvider timeProvider)
         {
             _context = context;
             _logger = logger;
             _userManager = userManager;
             _roleManager = roleManager;
             _emailService = emailService;
-            _configuration = configuration;
+            _frontendUrlBuilder = frontendUrlBuilder;
+            _timeProvider = timeProvider;
         }
 
         public async Task<ServiceResult<List<IdentityRole<Guid>>>> GetAllRolesAsync()
@@ -58,10 +61,19 @@ namespace Granary.Api.Services.Auth
             {
                 var page = query.Page < 1 ? 1 : query.Page;
                 var pageSize = query.PageSize < 1 ? 10 : query.PageSize;
-                var now = DateTimeOffset.UtcNow;
+                var now = _timeProvider.GetUtcNow();
+
+                var filteredUsers = _context.Users.AsNoTracking();
+                if (!string.IsNullOrWhiteSpace(query.Search))
+                {
+                    var pattern = query.Search.Trim().ToContainsPattern();
+                    filteredUsers = filteredUsers.Where(u =>
+                        EF.Functions.ILike(u.UserName!, pattern, @"\") ||
+                        EF.Functions.ILike(u.Email!, pattern, @"\"));
+                }
 
                 var usersQuery =
-                    from u in _context.Users.AsNoTracking()
+                    from u in filteredUsers
                     join ur in _context.UserRoles on u.Id equals ur.UserId into userRoles
                     from ur in userRoles.DefaultIfEmpty()
                     join r in _context.Roles on ur.RoleId equals r.Id into roles
@@ -74,17 +86,9 @@ namespace Granary.Api.Services.Auth
                         AvatarUrl = u.AvatarUrl,
                         RoleId = r == null ? string.Empty : r.Id.ToString(),
                         RoleName = r == null ? string.Empty : r.Name ?? string.Empty,
-                        EmailConfirmed = u.EmailConfirmed, 
+                        EmailConfirmed = u.EmailConfirmed,
                         IsLocked = u.LockoutEnabled && u.LockoutEnd != null && u.LockoutEnd > now
                     };
-
-                if (!string.IsNullOrWhiteSpace(query.Search))
-                {
-                    var pattern = $"%{EscapeLikePattern(query.Search.Trim())}%";
-                    usersQuery = usersQuery.Where(u =>
-                        EF.Functions.ILike(u.UserName, pattern, "\\") ||
-                        EF.Functions.ILike(u.Email, pattern, "\\"));
-                }
 
                 var descending = string.Equals(query.SortDirection, "desc", StringComparison.OrdinalIgnoreCase);
                 var ordered = (query.SortBy?.Trim().ToLowerInvariant()) switch
@@ -117,27 +121,22 @@ namespace Granary.Api.Services.Auth
             }
         }
 
-        public async Task<ServiceResult> LockUser(string userId)
+        public async Task<ServiceResult> LockUser(string userId, ActorContext actor)
         {
             try
             {
+                if (Guid.TryParse(userId, out var targetGuid) && targetGuid == actor.UserId)
+                {
+                    return ServiceResult.Failure(UserManagementErrors.CannotLockSelf());
+                }
+
                 var user = await _userManager.FindByIdAsync(userId);
                 if (user == null)
                     return ServiceResult.Failure(CommonErrors.NotFound(ObjectName, userId));
 
                 await _userManager.SetLockoutEnabledAsync(user, true);
                 await _userManager.SetLockoutEndDateAsync(user, DateTimeOffset.MaxValue);
-
-                var activeTokens = await _context.RefreshTokens
-                    .Where(t => t.UserId == user.Id && !t.IsRevoked)
-                    .ToListAsync();
-
-                foreach (var t in activeTokens)
-                {
-                    t.IsRevoked = true;
-                    t.RevokedDate = DateTime.UtcNow;
-                }
-                await _context.SaveChangesAsync();
+                await RevokeActiveSessionsAndStampAsync(user);
 
                 _logger.LogInformation("Użytkownik {UserId} został zablokowany, a jego sesje zerwane.", userId);
                 return ServiceResult.Success();
@@ -169,7 +168,7 @@ namespace Granary.Api.Services.Auth
             }
         }
 
-        public async Task<ServiceResult<UserDto>> CreateUser(UserDto user, ClaimsPrincipal currentUser)
+        public async Task<ServiceResult<UserDto>> CreateUser(UserDto user, ActorContext actor)
         {
             if (string.IsNullOrWhiteSpace(user.Email))
             {
@@ -178,10 +177,10 @@ namespace Granary.Api.Services.Auth
 
             if (!Guid.TryParse(user.RoleId, out var roleGuid))
             {
-                return ServiceResult<UserDto>.Failure("Nieprawidłowy identyfikator roli.");
+                return ServiceResult<UserDto>.Validation("UserMgmt.InvalidRoleId", "Nieprawidłowy identyfikator roli.");
             }
 
-            using var transaction = await _context.Database.BeginTransactionAsync();
+            await using var transaction = await _context.Database.BeginTransactionAsync();
             try
             {
                 var existingUserByEmail = await _userManager.FindByEmailAsync(user.Email.Trim().ToLowerInvariant());
@@ -194,7 +193,7 @@ namespace Granary.Api.Services.Auth
 
                 bool isRoleAdmin = string.Equals(role.Name, "Administrator", StringComparison.OrdinalIgnoreCase);
 
-                if (isRoleAdmin && (currentUser == null || !currentUser.IsInRole("Administrator")))
+                if (isRoleAdmin && !actor.IsAdmin)
                 {
                     _logger.LogWarning("Użytkownik bez uprawnień próbował utworzyć admina.");
                     return ServiceResult<UserDto>.Failure(UserManagementErrors.CannotCreateAdminWithoutPrivileges());
@@ -222,8 +221,7 @@ namespace Granary.Api.Services.Auth
                 }
 
                 var token = await _userManager.GeneratePasswordResetTokenAsync(newUser);
-                var setupUrl = FrontendOriginResolver.BuildAccountSetupUrl(
-                    _configuration,
+                var setupUrl = _frontendUrlBuilder.BuildAccountSetupUrl(
                     token,
                     newUser.Email!,
                     isAdmin: isRoleAdmin
@@ -232,7 +230,10 @@ namespace Granary.Api.Services.Auth
                 var emailResult = await _emailService.SendAccountSetupAsync(newUser.Email!, newUser.UserName ?? newUser.Email!, setupUrl);
                 if (!emailResult.IsSuccess)
                 {
-                    return ServiceResult<UserDto>.Failure("Nie udało się wysłać e-maila z linkiem. Konto nie zostało utworzone.");
+                    return ServiceResult<UserDto>.Failure(emailResult.Error with
+                    {
+                        Description = "Nie udało się wysłać e-maila z linkiem. Konto nie zostało utworzone."
+                    });
                 }
 
                 await transaction.CommitAsync();
@@ -257,10 +258,10 @@ namespace Granary.Api.Services.Auth
 
             if (!Guid.TryParse(model.RoleId, out var roleGuid))
             {
-                return ServiceResult.Failure("Nieprawidłowy identyfikator roli.");
+                return ServiceResult.Validation("UserMgmt.InvalidRoleId", "Nieprawidłowy identyfikator roli.");
             }
 
-            using var transaction = await _context.Database.BeginTransactionAsync();
+            await using var transaction = await _context.Database.BeginTransactionAsync();
             try
             {
                 var user = await _userManager.FindByIdAsync(model.UserId);
@@ -294,11 +295,12 @@ namespace Granary.Api.Services.Auth
                 var currentRoles = await _userManager.GetRolesAsync(user);
                 if (!currentRoles.Contains(role.Name!))
                 {
-                    if (currentRoles.Any())
+                    if (currentRoles.Count > 0)
                     {
                         await _userManager.RemoveFromRolesAsync(user, currentRoles);
                     }
                     await _userManager.AddToRoleAsync(user, role.Name!);
+                    await RevokeActiveSessionsAndStampAsync(user);
                 }
 
                 await transaction.CommitAsync();
@@ -311,15 +313,23 @@ namespace Granary.Api.Services.Auth
             }
         }
 
+        private Task RevokeActiveSessionsAndStampAsync(ApplicationUser user)
+            => UserSessionRevoker.RevokeActiveRefreshTokensAndRotateStampAsync(
+                _context,
+                _userManager,
+                _timeProvider,
+                user);
+
         public async Task<ServiceResult<UserDto>> GetUserById(string userId)
         {
             if (!Guid.TryParse(userId, out var userGuid))
             {
-                return ServiceResult<UserDto>.Failure("Nieprawidłowy identyfikator użytkownika.");
+                return ServiceResult<UserDto>.Validation("UserMgmt.InvalidUserId", "Nieprawidłowy identyfikator użytkownika.");
             }
 
             try
             {
+                var now = _timeProvider.GetUtcNow();
                 var userDto = await (
                     from u in _context.Users.AsNoTracking()
                     where u.Id == userGuid
@@ -335,7 +345,7 @@ namespace Granary.Api.Services.Auth
                         RoleId = r != null ? r.Id.ToString() : string.Empty,
                         RoleName = r != null ? r.Name ?? string.Empty : string.Empty,
                         EmailConfirmed = u.EmailConfirmed,
-                        IsLocked = u.LockoutEnabled && u.LockoutEnd != null && u.LockoutEnd > DateTimeOffset.UtcNow
+                        IsLocked = u.LockoutEnabled && u.LockoutEnd != null && u.LockoutEnd > now
                     }
                 ).FirstOrDefaultAsync();
 
@@ -355,7 +365,7 @@ namespace Granary.Api.Services.Auth
         {
             if (!Guid.TryParse(userId, out var userGuid))
             {
-                return ServiceResult.Failure("Nieprawidłowy identyfikator użytkownika.");
+                return ServiceResult.Validation("UserMgmt.InvalidUserId", "Nieprawidłowy identyfikator użytkownika.");
             }
 
             try
@@ -368,15 +378,14 @@ namespace Granary.Api.Services.Auth
 
                 if (user.EmailConfirmed)
                 {
-                    return ServiceResult.Failure("To konto zostało już aktywowane. Użytkownik posiada aktywne hasło.");
+                    return ServiceResult.Failure(CommonErrors.Conflict(ObjectName, "To konto zostało już aktywowane. Użytkownik posiada aktywne hasło."));
                 }
 
                 var roles = await _userManager.GetRolesAsync(user);
                 bool isRoleAdmin = roles.Contains("Administrator", StringComparer.OrdinalIgnoreCase);
 
                 var token = await _userManager.GeneratePasswordResetTokenAsync(user);
-                var setupUrl = FrontendOriginResolver.BuildAccountSetupUrl(
-                    _configuration,
+                var setupUrl = _frontendUrlBuilder.BuildAccountSetupUrl(
                     token,
                     user.Email!,
                     isAdmin: isRoleAdmin
@@ -390,7 +399,7 @@ namespace Granary.Api.Services.Auth
 
                 if (!emailResult.IsSuccess)
                 {
-                    return ServiceResult.Failure("Nie udało się wysłać wiadomości e-mail. Spróbuj ponownie później.");
+                    return ServiceResult.Failure(emailResult.Error);
                 }
 
                 _logger.LogInformation("Wysłano ponownie link aktywacyjny dla użytkownika {Email}", user.Email);
@@ -402,8 +411,5 @@ namespace Granary.Api.Services.Auth
                 return ServiceResult.Failure(CommonErrors.InternalServerError("Błąd podczas ponownego wysyłania linku."));
             }
         }
-
-        private static string EscapeLikePattern(string value) =>
-            value.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
     }
 }

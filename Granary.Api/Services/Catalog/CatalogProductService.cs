@@ -1,0 +1,674 @@
+using System.Linq.Expressions;
+using Granary.Api.Extensions;
+using Granary.Api.Models;
+using Granary.Api.Models.DatabaseModels;
+using Granary.Api.Models.Dto;
+using Granary.Api.Models.Dto.Catalog;
+using Granary.Api.Models.Enums;
+using Granary.Api.Services.Auth;
+using Granary.Api.Services.Errors;
+using Granary.Api.Services.Interfaces;
+using Granary.Api.Services.Localization;
+using Granary.Api.Services.Results;
+using Granary.Api.Services.Storage;
+using Microsoft.EntityFrameworkCore;
+
+namespace Granary.Api.Services.Catalog
+{
+    public class CatalogProductService : ICatalogProductService
+    {
+        private readonly GranaryDbContext _dbContext;
+        private readonly ILocalizationService _localizationService;
+        private readonly IFileStorageService _fileStorageService;
+
+        public CatalogProductService(
+            GranaryDbContext dbContext,
+            ILocalizationService localizationService,
+            IFileStorageService fileStorageService)
+        {
+            _dbContext = dbContext;
+            _localizationService = localizationService;
+            _fileStorageService = fileStorageService;
+        }
+
+        private static Expression<Func<Product, CatalogProductDto>> CreateDtoSelector(Guid targetLangId) => p => new CatalogProductDto
+        {
+            Id = p.Id,
+            Name = p.Translations.Where(t => t.LanguageId == targetLangId).Select(t => t.Name).FirstOrDefault() ?? p.Name,
+            ImageUrl = p.ImageUrl,
+            DefaultUnit = p.Translations.Where(t => t.LanguageId == targetLangId && t.Unit != null).Select(t => t.Unit).FirstOrDefault() ?? p.Unit,
+            DefaultShelfLifeDays = p.DefaultShelfLifeDays ?? 7,
+            CategoryId = p.CategoryId,
+            CategoryName = p.Category.Translations.Where(t => t.LanguageId == targetLangId).Select(t => t.Name).FirstOrDefault() ?? p.Category.Name,
+            CategoryImageUrl = p.Category.ImageUrl,
+            CreatedByUserId = p.CreatedByUserId
+        };
+
+        public async Task<ServiceResult<IEnumerable<CatalogProductDto>>> SearchAsync(
+            string? query,
+            Guid? categoryId,
+            bool excludePantry,
+            ActorContext actor,
+            string lang = "pl",
+            CancellationToken ct = default)
+        {
+            var targetLangId = (await _localizationService.ResolveLanguageAsync(lang, ct)).Id;
+
+            var dbQuery = _dbContext.Products
+                .AsNoTracking()
+                .Where(p => p.CreatedByUserId == null || (actor.IsAuthenticated && p.CreatedByUserId == actor.UserId));
+
+            if (excludePantry && actor.IsAuthenticated)
+            {
+                dbQuery = dbQuery.Where(p => !_dbContext.PantryItems.Any(pi =>
+                    pi.UserId == actor.UserId && pi.Status == PantryItemStatus.Active && pi.ProductId == p.Id));
+            }
+
+            if (categoryId.HasValue && categoryId.Value != Guid.Empty)
+            {
+                dbQuery = dbQuery.Where(p => p.CategoryId == categoryId.Value);
+            }
+
+            if (!string.IsNullOrWhiteSpace(query))
+            {
+                var pattern = query.Trim().ToContainsPattern();
+                dbQuery = dbQuery.Where(p =>
+                    EF.Functions.ILike(p.Name, pattern, "\\") ||
+                    p.Translations.Any(t => t.LanguageId == targetLangId && EF.Functions.ILike(t.Name, pattern, "\\"))
+                );
+            }
+
+            var results = await dbQuery
+                .OrderBy(p => p.Name)
+                .Take(50)
+                .Select(CreateDtoSelector(targetLangId))
+                .ToListAsync(ct);
+
+            return ServiceResult<IEnumerable<CatalogProductDto>>.Success(results);
+        }
+
+        public async Task<ServiceResult<AdminCatalogProductsPageDto>> SearchForAdminAsync(
+            AdminCatalogProductsQueryDto query,
+            string lang = "pl",
+            CancellationToken ct = default)
+        {
+            const int maxPageSize = 100;
+            var page = Math.Max(query.Page, 1);
+            var pageSize = Math.Clamp(query.PageSize, 1, maxPageSize);
+
+            var targetLangId = (await _localizationService.ResolveLanguageAsync(lang, ct)).Id;
+
+            var products = _dbContext.Products.AsNoTracking();
+
+            if (query.IsCustom.HasValue)
+            {
+                products = query.IsCustom.Value
+                    ? products.Where(p => p.CreatedByUserId != null)
+                    : products.Where(p => p.CreatedByUserId == null);
+            }
+
+            if (query.CategoryId.HasValue && query.CategoryId.Value != Guid.Empty)
+            {
+                products = products.Where(p => p.CategoryId == query.CategoryId.Value);
+            }
+
+            if (!string.IsNullOrWhiteSpace(query.Search))
+            {
+                var pattern = query.Search.Trim().ToContainsPattern();
+                products = products.Where(p =>
+                    EF.Functions.ILike(p.Name, pattern, "\\") ||
+                    p.Translations.Any(t => EF.Functions.ILike(t.Name, pattern, "\\")));
+            }
+
+            var descending = string.Equals(query.SortDirection, "desc", StringComparison.OrdinalIgnoreCase);
+            var ordered = (query.SortBy?.Trim().ToLowerInvariant()) switch
+            {
+                "shelflife" => descending ? products.OrderByDescending(p => p.DefaultShelfLifeDays) : products.OrderBy(p => p.DefaultShelfLifeDays),
+                "category" => descending ? products.OrderByDescending(p => p.Category.Name) : products.OrderBy(p => p.Category.Name),
+                _ => descending ? products.OrderByDescending(p => p.Name) : products.OrderBy(p => p.Name)
+            };
+
+            var totalCount = await products.CountAsync(ct);
+
+            var items = await ordered
+                .ThenBy(p => p.Id)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .Select(p => new CatalogProductDto
+                {
+                    Id = p.Id,
+                    Name = p.Translations.Where(t => t.LanguageId == targetLangId).Select(t => t.Name).FirstOrDefault() ?? p.Name,
+                    ImageUrl = p.ImageUrl,
+                    DefaultUnit = p.Unit,
+                    DefaultShelfLifeDays = p.DefaultShelfLifeDays ?? 7,
+                    CategoryId = p.CategoryId,
+                    CategoryName = p.Category.Translations.Where(t => t.LanguageId == targetLangId).Select(t => t.Name).FirstOrDefault() ?? p.Category.Name,
+                    CategoryImageUrl = p.Category.ImageUrl,
+                    CreatedByUserId = p.CreatedByUserId
+                })
+                .ToListAsync(ct);
+
+            var customCount = await _dbContext.Products.CountAsync(p => p.CreatedByUserId != null, ct);
+
+            return ServiceResult<AdminCatalogProductsPageDto>.Success(new AdminCatalogProductsPageDto
+            {
+                Items = items,
+                TotalCount = totalCount,
+                Page = page,
+                PageSize = pageSize,
+                CustomProductsCount = customCount
+            });
+        }
+
+        public async Task<ServiceResult<CatalogProductDto>> GetByIdAsync(
+            Guid id,
+            ActorContext actor,
+            string lang = "pl",
+            CancellationToken ct = default)
+        {
+            var targetLangId = (await _localizationService.ResolveLanguageAsync(lang, ct)).Id;
+
+            var product = await _dbContext.Products
+                .AsNoTracking()
+                .Where(p => p.Id == id && (p.CreatedByUserId == null || actor.IsAdmin || (actor.IsAuthenticated && p.CreatedByUserId == actor.UserId)))
+                .Select(CreateDtoSelector(targetLangId))
+                .FirstOrDefaultAsync(ct);
+
+            return product != null
+                ? ServiceResult<CatalogProductDto>.Success(product)
+                : ServiceResult<CatalogProductDto>.NotFound("Product.NotFound", $"Produkt w katalogu o ID '{id}' nie został znaleziony.");
+        }
+
+        public async Task<ServiceResult<CatalogProductDto>> CreateAsync(
+            CreateOrUpdateCatalogProductDto createDto,
+            ActorContext actor,
+            CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(createDto.Name))
+            {
+                return ServiceResult<CatalogProductDto>.Validation("Product.NameRequired", "Nazwa produktu jest wymagana.");
+            }
+
+            if (!actor.IsAdmin && !actor.IsAuthenticated)
+            {
+                return ServiceResult<CatalogProductDto>.Failure(CommonErrors.Unauthorized());
+            }
+
+            if (!await _dbContext.Categories.AnyAsync(c => c.Id == createDto.CategoryId, ct))
+            {
+                return ServiceResult<CatalogProductDto>.NotFound("Category.NotFound", "Wskazana kategoria nie istnieje.");
+            }
+
+            var imageResult = await _fileStorageService.ProcessImageAsync(createDto.ImageUrl, null, "products", ct);
+            if (imageResult.IsFailure)
+            {
+                return ServiceResult<CatalogProductDto>.Failure(imageResult.Error);
+            }
+
+            var product = new Product
+            {
+                Id = Guid.NewGuid(),
+                CategoryId = createDto.CategoryId,
+                Name = createDto.Name.Trim(),
+                ImageUrl = imageResult.Data,
+                Unit = !string.IsNullOrWhiteSpace(createDto.DefaultUnit) ? createDto.DefaultUnit.Trim() : "szt.",
+                DefaultShelfLifeDays = createDto.DefaultShelfLifeDays,
+                CreatedByUserId = actor.IsAdmin ? null : actor.UserId
+            };
+
+            _dbContext.Products.Add(product);
+            await _dbContext.SaveChangesAsync(ct);
+
+            return await GetByIdAsync(product.Id, actor, ct: ct);
+        }
+
+        public async Task<ServiceResult<CatalogProductDto>> UpdateAsync(
+            Guid id,
+            CreateOrUpdateCatalogProductDto updateDto,
+            ActorContext actor,
+            CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(updateDto.Name))
+            {
+                return ServiceResult<CatalogProductDto>.Validation("Product.NameRequired", "Nazwa produktu jest wymagana.");
+            }
+
+            var product = await _dbContext.Products
+                .Include(p => p.Translations)
+                .FirstOrDefaultAsync(p => p.Id == id, ct);
+
+            if (product == null)
+            {
+                return ServiceResult<CatalogProductDto>.NotFound("Product.NotFound", $"Produkt o ID '{id}' nie został znaleziony.");
+            }
+
+            if (!actor.IsAdmin && (!actor.IsAuthenticated || product.CreatedByUserId != actor.UserId))
+            {
+                return ServiceResult<CatalogProductDto>.Failure(CommonErrors.Forbidden("Brak uprawnień do edycji tego produktu w katalogu."));
+            }
+
+            if (!await _dbContext.Categories.AnyAsync(c => c.Id == updateDto.CategoryId, ct))
+            {
+                return ServiceResult<CatalogProductDto>.NotFound("Category.NotFound", "Wskazana kategoria nie istnieje.");
+            }
+
+            var imageResult = await _fileStorageService.ProcessImageAsync(updateDto.ImageUrl, product.ImageUrl, "products", ct);
+            if (imageResult.IsFailure)
+            {
+                return ServiceResult<CatalogProductDto>.Failure(imageResult.Error);
+            }
+
+            ApplyProductRename(product, updateDto.Name.Trim());
+            product.CategoryId = updateDto.CategoryId;
+            product.ImageUrl = imageResult.Data;
+            product.Unit = !string.IsNullOrWhiteSpace(updateDto.DefaultUnit) ? updateDto.DefaultUnit.Trim() : "szt.";
+            product.DefaultShelfLifeDays = updateDto.DefaultShelfLifeDays;
+
+            await _dbContext.SaveChangesAsync(ct);
+            return await GetByIdAsync(product.Id, actor, ct: ct);
+        }
+
+        public async Task<ServiceResult<bool>> DeleteAsync(
+            Guid id,
+            ActorContext actor,
+            CancellationToken ct = default)
+        {
+            var product = await _dbContext.Products.FindAsync([id], ct);
+            if (product == null)
+            {
+                return ServiceResult<bool>.NotFound("Product.NotFound", $"Produkt o ID '{id}' nie został znaleziony.");
+            }
+
+            if (!actor.IsAdmin && (!actor.IsAuthenticated || product.CreatedByUserId != actor.UserId))
+            {
+                return ServiceResult<bool>.Failure(CommonErrors.Forbidden("Brak uprawnień do usunięcia tego produktu z katalogu."));
+            }
+
+            var isUnreferenced = await FilterUnreferencedProducts(_dbContext.Products.Where(p => p.Id == id))
+                .AnyAsync(ct);
+
+            if (!isUnreferenced)
+            {
+                return ServiceResult<bool>.Failure(CommonErrors.Conflict("Product", "Nie można usunąć produktu, ponieważ jest powiązany z przepisami, lodówką lub listą zakupów."));
+            }
+
+            var imageUrl = product.ImageUrl;
+            _dbContext.Products.Remove(product);
+            await _dbContext.SaveChangesAsync(ct);
+            await _fileStorageService.DeleteFileAsync(imageUrl, ct);
+
+            return ServiceResult<bool>.Success(true);
+        }
+
+        public async Task<ServiceResult<IEnumerable<CategoryDto>>> GetCategoriesAsync(
+            string lang = "pl",
+            CancellationToken ct = default)
+        {
+            var targetLangId = (await _localizationService.ResolveLanguageAsync(lang, ct)).Id;
+
+            var categories = await _dbContext.Categories
+                .AsNoTracking()
+                .OrderBy(c => c.DisplayOrder)
+                .Select(c => new CategoryDto
+                {
+                    Id = c.Id,
+                    Name = c.Translations.Where(t => t.LanguageId == targetLangId).Select(t => t.Name).FirstOrDefault() ?? c.Name,
+                    ImageUrl = c.ImageUrl,
+                    DisplayOrder = c.DisplayOrder,
+                    IsPantryStaple = c.IsPantryStaple
+                })
+                .ToListAsync(ct);
+
+            return ServiceResult<IEnumerable<CategoryDto>>.Success(categories);
+        }
+
+        public async Task<ServiceResult<ResolvedCatalogProduct>> ResolveOrCreateProductAsync(
+            CustomProductResolutionItem item,
+            Guid ownerUserId,
+            CancellationToken ct = default)
+        {
+            var batchResult = await ResolveOrCreateProductsAsync([item], ownerUserId, ct);
+            if (batchResult.IsFailure)
+            {
+                return ServiceResult<ResolvedCatalogProduct>.Failure(batchResult.Error);
+            }
+
+            return ServiceResult<ResolvedCatalogProduct>.Success(batchResult.Data[0]);
+        }
+
+        public async Task<ServiceResult<IReadOnlyList<ResolvedCatalogProduct>>> ResolveOrCreateProductsAsync(
+            IReadOnlyList<CustomProductResolutionItem> items,
+            Guid ownerUserId,
+            CancellationToken ct = default)
+        {
+            if (items.Count == 0)
+            {
+                return ServiceResult<IReadOnlyList<ResolvedCatalogProduct>>.Success([]);
+            }
+
+            if (ownerUserId == Guid.Empty)
+            {
+                return ServiceResult<IReadOnlyList<ResolvedCatalogProduct>>.Failure(CommonErrors.Unauthorized());
+            }
+
+            foreach (var item in items)
+            {
+                if (string.IsNullOrWhiteSpace(item.Name))
+                {
+                    return ServiceResult<IReadOnlyList<ResolvedCatalogProduct>>.Validation("Product.NameRequired", "Nazwa produktu jest wymagana.");
+                }
+            }
+
+            var suppliedCategoryIds = items
+                .Where(i => i.CategoryId.HasValue && i.CategoryId.Value != Guid.Empty)
+                .Select(i => i.CategoryId!.Value)
+                .Distinct()
+                .ToList();
+
+            if (suppliedCategoryIds.Count > 0)
+            {
+                var foundCategoryCount = await _dbContext.Categories
+                    .AsNoTracking()
+                    .CountAsync(c => suppliedCategoryIds.Contains(c.Id), ct);
+
+                if (foundCategoryCount != suppliedCategoryIds.Count)
+                {
+                    return ServiceResult<IReadOnlyList<ResolvedCatalogProduct>>.NotFound("Category.NotFound", "Wskazana kategoria nie istnieje.");
+                }
+            }
+
+            var normalizedEntries = items
+                .Select(i =>
+                {
+                    var trimmed = i.Name.Trim();
+                    return (Item: i, TrimmedName: trimmed, NormalizedName: trimmed.ToLowerInvariant());
+                })
+                .ToList();
+
+            var distinctNormalizedNames = normalizedEntries
+                .Select(x => x.NormalizedName)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+
+#pragma warning disable CA1304, CA1311, CA1862 // Translated to PostgreSQL LOWER() by EF Core
+            var candidates = await _dbContext.Products
+                .AsNoTracking()
+                .Where(p => (p.CreatedByUserId == null || p.CreatedByUserId == ownerUserId)
+                            && distinctNormalizedNames.Contains(p.Name.Trim().ToLower()))
+                .Select(p => new
+                {
+                    p.Id,
+                    p.Name,
+                    p.Unit,
+                    p.DefaultShelfLifeDays,
+                    p.CreatedByUserId
+                })
+                .ToListAsync(ct);
+#pragma warning restore CA1304, CA1311, CA1862
+
+            var resolvedByNormalizedName = candidates
+                .GroupBy(p => p.Name.Trim().ToLowerInvariant(), StringComparer.Ordinal)
+                .ToDictionary(
+                    g => g.Key,
+                    g =>
+                    {
+                        var best = g.OrderBy(p => p.CreatedByUserId != null).First();
+                        return new ResolvedCatalogProduct(
+                            best.Id,
+                            best.Name,
+                            best.Unit,
+                            best.DefaultShelfLifeDays ?? 7,
+                            CreatedNew: false);
+                    },
+                    StringComparer.Ordinal);
+
+            Guid? fallbackCategoryId = null;
+            var needsFallbackCategory = normalizedEntries.Any(e =>
+                !resolvedByNormalizedName.ContainsKey(e.NormalizedName)
+                && (!e.Item.CategoryId.HasValue || e.Item.CategoryId.Value == Guid.Empty));
+
+            if (needsFallbackCategory)
+            {
+#pragma warning disable CA1304, CA1311, CA1862 // Translated to PostgreSQL LOWER() by EF Core
+                fallbackCategoryId = await _dbContext.Categories
+                    .AsNoTracking()
+                    .Where(c => c.Name.ToLower() == "inne")
+                    .Select(c => (Guid?)c.Id)
+                    .FirstOrDefaultAsync(ct)
+#pragma warning restore CA1304, CA1311, CA1862
+                    ?? await _dbContext.Categories
+                        .AsNoTracking()
+                        .OrderBy(c => c.DisplayOrder)
+                        .Select(c => (Guid?)c.Id)
+                        .FirstOrDefaultAsync(ct);
+
+                if (!fallbackCategoryId.HasValue)
+                {
+                    return ServiceResult<IReadOnlyList<ResolvedCatalogProduct>>.Failure(
+                        ServiceError.Unexpected("Category.MissingFallback", "Brak skonfigurowanych kategorii produktów."));
+                }
+            }
+
+            var newProductsToInsert = new List<Product>();
+            var resolved = new List<ResolvedCatalogProduct>(normalizedEntries.Count);
+
+            foreach (var entry in normalizedEntries)
+            {
+                if (resolvedByNormalizedName.TryGetValue(entry.NormalizedName, out var alreadyKnown))
+                {
+                    resolved.Add(alreadyKnown);
+                    continue;
+                }
+
+                var targetCategoryId = entry.Item.CategoryId is { } catId && catId != Guid.Empty
+                    ? catId
+                    : fallbackCategoryId!.Value;
+
+                string? persistedImageUrl = null;
+                if (!string.IsNullOrWhiteSpace(entry.Item.ImageUrl))
+                {
+                    var imageResult = await _fileStorageService.ProcessImageAsync(entry.Item.ImageUrl, null, "products", ct);
+                    if (imageResult.IsFailure)
+                    {
+                        foreach (var pending in newProductsToInsert.Where(p => _fileStorageService.IsManagedUrl(p.ImageUrl)))
+                        {
+                            await _fileStorageService.DeleteFileAsync(pending.ImageUrl, ct);
+                        }
+
+                        return ServiceResult<IReadOnlyList<ResolvedCatalogProduct>>.Failure(imageResult.Error);
+                    }
+
+                    persistedImageUrl = imageResult.Data;
+                }
+
+                var normalizedUnit = !string.IsNullOrWhiteSpace(entry.Item.Unit)
+                    ? entry.Item.Unit.Trim()
+                    : "szt.";
+
+                var product = new Product
+                {
+                    Id = Guid.NewGuid(),
+                    Name = entry.TrimmedName,
+                    CategoryId = targetCategoryId,
+                    ImageUrl = persistedImageUrl,
+                    Unit = normalizedUnit,
+                    DefaultShelfLifeDays = entry.Item.DefaultShelfLifeDays,
+                    CreatedByUserId = ownerUserId,
+                    CreatedAt = DateTime.UtcNow
+                };
+
+                newProductsToInsert.Add(product);
+                resolvedByNormalizedName[entry.NormalizedName] = new ResolvedCatalogProduct(
+                    product.Id,
+                    product.Name,
+                    product.Unit,
+                    product.DefaultShelfLifeDays ?? 7,
+                    CreatedNew: false);
+
+                resolved.Add(new ResolvedCatalogProduct(
+                    product.Id,
+                    product.Name,
+                    product.Unit,
+                    product.DefaultShelfLifeDays ?? 7,
+                    CreatedNew: true));
+            }
+
+            if (newProductsToInsert.Count > 0)
+            {
+                _dbContext.Products.AddRange(newProductsToInsert);
+                await _dbContext.SaveChangesAsync(ct);
+            }
+
+            return ServiceResult<IReadOnlyList<ResolvedCatalogProduct>>.Success(resolved);
+        }
+
+        public async Task<ServiceResult<bool>> UpdateOwnerCustomProductAsync(
+            Guid productId,
+            Guid ownerUserId,
+            UpdateOwnerCustomProductCommand command,
+            CancellationToken ct = default)
+        {
+            var product = await _dbContext.Products
+                .Include(p => p.Translations)
+                .FirstOrDefaultAsync(p => p.Id == productId, ct);
+
+            if (product == null)
+            {
+                return ServiceResult<bool>.NotFound("Product.NotFound", $"Produkt o ID '{productId}' nie został znaleziony.");
+            }
+
+            if (product.CreatedByUserId == null)
+            {
+                return ServiceResult<bool>.Success(false);
+            }
+
+            if (product.CreatedByUserId != ownerUserId)
+            {
+                return ServiceResult<bool>.Failure(CommonErrors.Forbidden("Brak uprawnień do edycji tego produktu w katalogu."));
+            }
+
+            if (command.CategoryId is { } catId && catId != Guid.Empty)
+            {
+                if (!await _dbContext.Categories.AnyAsync(c => c.Id == catId, ct))
+                {
+                    return ServiceResult<bool>.NotFound("Category.NotFound", "Wskazana kategoria nie istnieje.");
+                }
+
+                product.CategoryId = catId;
+            }
+
+            if (!string.IsNullOrWhiteSpace(command.Name))
+            {
+                ApplyProductRename(product, command.Name.Trim());
+            }
+
+            if (!string.IsNullOrWhiteSpace(command.Unit))
+            {
+                product.Unit = command.Unit.Trim();
+            }
+
+            if (command.ImageUrl != product.ImageUrl)
+            {
+                var imageResult = await _fileStorageService.ProcessImageAsync(
+                    command.ImageUrl,
+                    product.ImageUrl,
+                    "products",
+                    ct);
+                if (imageResult.IsFailure)
+                {
+                    return ServiceResult<bool>.Failure(imageResult.Error);
+                }
+
+                product.ImageUrl = imageResult.Data;
+            }
+
+            await _dbContext.SaveChangesAsync(ct);
+            return ServiceResult<bool>.Success(true);
+        }
+
+        public async Task<IReadOnlySet<Guid>> GetVisibleProductIdsAsync(
+            IEnumerable<Guid> candidateProductIds,
+            Guid viewerUserId,
+            CancellationToken ct = default)
+        {
+            var ids = candidateProductIds
+                .Where(id => id != Guid.Empty)
+                .Distinct()
+                .ToList();
+
+            if (ids.Count == 0)
+            {
+                return new HashSet<Guid>();
+            }
+
+            return await _dbContext.Products
+                .AsNoTracking()
+                .Where(p => ids.Contains(p.Id)
+                            && (p.CreatedByUserId == null || (viewerUserId != Guid.Empty && p.CreatedByUserId == viewerUserId)))
+                .Select(p => p.Id)
+                .ToHashSetAsync(ct);
+        }
+
+        public async Task<int> TryCleanupOrphanedCustomProductsAsync(
+            IEnumerable<Guid> candidateProductIds,
+            Guid ownerUserId,
+            CancellationToken ct = default)
+        {
+            if (ownerUserId == Guid.Empty)
+            {
+                return 0;
+            }
+
+            var ids = candidateProductIds
+                .Where(id => id != Guid.Empty)
+                .Distinct()
+                .ToList();
+
+            if (ids.Count == 0)
+            {
+                return 0;
+            }
+
+            var orphaned = await FilterUnreferencedProducts(
+                    _dbContext.Products.Where(p => ids.Contains(p.Id) && p.CreatedByUserId == ownerUserId))
+                .ToListAsync(ct);
+
+            if (orphaned.Count == 0)
+            {
+                return 0;
+            }
+
+            var imageUrls = orphaned
+                .Select(p => p.ImageUrl)
+                .Where(url => !string.IsNullOrWhiteSpace(url))
+                .ToList();
+
+            _dbContext.Products.RemoveRange(orphaned);
+            await _dbContext.SaveChangesAsync(ct);
+
+            foreach (var imageUrl in imageUrls)
+            {
+                await _fileStorageService.DeleteFileAsync(imageUrl, ct);
+            }
+
+            return orphaned.Count;
+        }
+
+        private IQueryable<Product> FilterUnreferencedProducts(IQueryable<Product> query)
+            => query.Where(p => !_dbContext.PantryItems.Any(pi => pi.ProductId == p.Id)
+                             && !_dbContext.RecipeIngredients.Any(ri => ri.ProductId == p.Id)
+                             && !_dbContext.ShoppingListItems.Any(sli => sli.ProductId == p.Id));
+
+        private void ApplyProductRename(Product product, string trimmedNewName)
+        {
+            if (!string.Equals(product.Name, trimmedNewName, StringComparison.Ordinal))
+            {
+                product.Name = trimmedNewName;
+                if (product.Translations.Count > 0)
+                {
+                    _dbContext.ProductTranslations.RemoveRange(product.Translations);
+                }
+            }
+        }
+    }
+}

@@ -20,28 +20,34 @@ namespace Granary.Api.Services.Auth
     {
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly ILogger<AuthService> _logger;
-        private readonly IConfiguration _configuration;
         private readonly SignInManager<ApplicationUser> _signInManager;
         private readonly IEmailService _emailService;
+        private readonly IFrontendUrlBuilder _frontendUrlBuilder;
         private readonly JwtSettings _jwtSettings;
         private readonly GranaryDbContext _context;
+        private readonly IAuthIdentifierRateLimiter _identifierRateLimiter;
+        private readonly TimeProvider _timeProvider;
 
         public AuthService(
             UserManager<ApplicationUser> userManager,
             ILogger<AuthService> logger,
-            IConfiguration configuration,
             SignInManager<ApplicationUser> signInManager,
             IEmailService emailService,
+            IFrontendUrlBuilder frontendUrlBuilder,
             IOptions<JwtSettings> jwtOptions,
-            GranaryDbContext context)
+            GranaryDbContext context,
+            IAuthIdentifierRateLimiter identifierRateLimiter,
+            TimeProvider timeProvider)
         {
             _userManager = userManager;
             _logger = logger;
-            _configuration = configuration;
             _signInManager = signInManager;
             _emailService = emailService;
+            _frontendUrlBuilder = frontendUrlBuilder;
             _jwtSettings = jwtOptions.Value;
             _context = context;
+            _identifierRateLimiter = identifierRateLimiter;
+            _timeProvider = timeProvider;
         }
 
         public async Task<ServiceResult> RegisterAsync(RegisterDto registerDto)
@@ -52,6 +58,12 @@ namespace Granary.Api.Services.Auth
             }
 
             var cleanEmail = registerDto.Email.Trim().ToLowerInvariant();
+            if (!_identifierRateLimiter.TryConsume($"register:{cleanEmail}"))
+            {
+                return ServiceResult.Failure(ServiceError.RateLimited(
+                    "RateLimit.Exceeded",
+                    "Przekroczono limit prób rejestracji dla tego adresu. Spróbuj ponownie za chwilę."));
+            }
 
             var existingUser = await _userManager.FindByEmailAsync(cleanEmail);
             if (existingUser != null)
@@ -59,7 +71,7 @@ namespace Granary.Api.Services.Auth
                 if (!existingUser.EmailConfirmed)
                 {
                     var resendToken = await _userManager.GeneratePasswordResetTokenAsync(existingUser);
-                    var resendUrl = FrontendOriginResolver.BuildAccountSetupUrl(_configuration, resendToken, existingUser.Email!, isAdmin: false);
+                    var resendUrl = _frontendUrlBuilder.BuildAccountSetupUrl(resendToken, existingUser.Email!, isAdmin: false);
               
                     await _emailService.SendAccountActivationEmailAsync(existingUser.Email!, existingUser.UserName ?? "Użytkowniku", resendUrl);
                 }
@@ -95,7 +107,7 @@ namespace Granary.Api.Services.Auth
             await _userManager.AddToRoleAsync(newUser, "User");
 
             var token = await _userManager.GeneratePasswordResetTokenAsync(newUser);
-            var setupUrl = FrontendOriginResolver.BuildAccountSetupUrl(_configuration, token, newUser.Email!, isAdmin: false);
+            var setupUrl = _frontendUrlBuilder.BuildAccountSetupUrl(token, newUser.Email!, isAdmin: false);
 
             await _emailService.SendAccountActivationEmailAsync(newUser.Email!, newUser.UserName ?? "Użytkowniku", setupUrl);
 
@@ -107,13 +119,13 @@ namespace Granary.Api.Services.Auth
         {
             if (string.IsNullOrWhiteSpace(confirmEmailDto.Email) || string.IsNullOrWhiteSpace(confirmEmailDto.Token))
             {
-                return ServiceResult.Failure("Nieprawidłowe parametry aktywacji konta.");
+                return ServiceResult.Validation("Auth.InvalidActivationParams", "Nieprawidłowe parametry aktywacji konta.");
             }
 
             var user = await _userManager.FindByEmailAsync(confirmEmailDto.Email.Trim().ToLowerInvariant());
             if (user == null)
             {
-                return ServiceResult.Failure("Nie znaleziono użytkownika lub link jest nieprawidłowy.");
+                return ServiceResult.Validation("Auth.InvalidActivationLink", "Nie znaleziono użytkownika lub link jest nieprawidłowy.");
             }
 
             if (user.EmailConfirmed)
@@ -124,7 +136,7 @@ namespace Granary.Api.Services.Auth
             var result = await _userManager.ConfirmEmailAsync(user, confirmEmailDto.Token);
             if (!result.Succeeded)
             {
-                return ServiceResult.Failure("Link aktywacyjny jest nieprawidłowy lub wygasł. Poproś o nowy.");
+                return ServiceResult.Validation("Auth.InvalidActivationToken", "Link aktywacyjny jest nieprawidłowy lub wygasł. Poproś o nowy.");
             }
 
             _logger.LogInformation("Konto użytkownika {Email} zostało aktywowane.", user.Email);
@@ -133,6 +145,15 @@ namespace Granary.Api.Services.Auth
 
         public async Task<ServiceResult<LoginResponse>> Login(LoginDto loginDto)
         {
+            var normalizedIdentifier = loginDto.Identifier?.Trim().ToLowerInvariant();
+            if (!string.IsNullOrEmpty(normalizedIdentifier)
+                && !_identifierRateLimiter.TryConsume($"login:{normalizedIdentifier}"))
+            {
+                return ServiceResult<LoginResponse>.Failure(ServiceError.RateLimited(
+                    "RateLimit.Exceeded",
+                    "Zbyt wiele prób logowania dla tego konta. Spróbuj ponownie za chwilę."));
+            }
+
             var user = await FindByIdentifierAsync(loginDto.Identifier);
             if (user == null)
             {
@@ -141,13 +162,13 @@ namespace Granary.Api.Services.Auth
 
             if (!user.EmailConfirmed)
             {
-                return ServiceResult<LoginResponse>.Failure("Twoje konto nie zostało jeszcze aktywowane. Sprawdź swoją skrzynkę e-mail.");
+                return ServiceResult<LoginResponse>.Validation("Auth.AccountNotConfirmed", "Twoje konto nie zostało jeszcze aktywowane. Sprawdź swoją skrzynkę e-mail.");
             }
 
             var result = await _signInManager.CheckPasswordSignInAsync(user, loginDto.Password, lockoutOnFailure: true);
             if (result.IsLockedOut)
             {
-                return ServiceResult<LoginResponse>.Failure("Konto zostało tymczasowo zablokowane. Spróbuj za 15 minut.");
+                return ServiceResult<LoginResponse>.Validation("Auth.AccountLocked", "Konto zostało tymczasowo zablokowane. Spróbuj za 15 minut.");
             }
 
             if (!result.Succeeded)
@@ -158,11 +179,20 @@ namespace Granary.Api.Services.Auth
             var accessToken = await GenerateJwtTokenAsync(user, TimeSpan.FromMinutes(15));
             var refreshToken = await CreateAndSaveRefreshTokenAsync(user.Id, TimeSpan.FromDays(14));
 
-            return ServiceResult<LoginResponse>.Success(new LoginResponse(accessToken, refreshToken.Token));
+            return ServiceResult<LoginResponse>.Success(new LoginResponse(accessToken, refreshToken));
         }
 
         public async Task<ServiceResult<LoginResponse>> AdminLogin(LoginDto loginDto)
         {
+            var normalizedIdentifier = loginDto.Identifier?.Trim().ToLowerInvariant();
+            if (!string.IsNullOrEmpty(normalizedIdentifier)
+                && !_identifierRateLimiter.TryConsume($"login:{normalizedIdentifier}"))
+            {
+                return ServiceResult<LoginResponse>.Failure(ServiceError.RateLimited(
+                    "RateLimit.Exceeded",
+                    "Zbyt wiele prób logowania dla tego konta. Spróbuj ponownie za chwilę."));
+            }
+
             var user = await FindByIdentifierAsync(loginDto.Identifier);
             if (user == null)
             {
@@ -178,13 +208,13 @@ namespace Granary.Api.Services.Auth
 
             if (!user.EmailConfirmed)
             {
-                return ServiceResult<LoginResponse>.Failure("Konto administratora nie zostało aktywowane.");
+                return ServiceResult<LoginResponse>.Validation("Auth.AccountNotConfirmed", "Konto administratora nie zostało aktywowane.");
             }
 
             var result = await _signInManager.CheckPasswordSignInAsync(user, loginDto.Password, lockoutOnFailure: true);
             if (result.IsLockedOut)
             {
-                return ServiceResult<LoginResponse>.Failure("Konto administratora jest tymczasowo zablokowane. Spróbuj za 15 minut.");
+                return ServiceResult<LoginResponse>.Validation("Auth.AccountLocked", "Konto administratora jest tymczasowo zablokowane. Spróbuj za 15 minut.");
             }
 
             if (!result.Succeeded)
@@ -196,24 +226,28 @@ namespace Granary.Api.Services.Auth
             var refreshToken = await CreateAndSaveRefreshTokenAsync(user.Id, TimeSpan.FromHours(4));
 
             _logger.LogInformation("Administrator {Email} zalogował się do panelu.", user.Email);
-            return ServiceResult<LoginResponse>.Success(new LoginResponse(accessToken, refreshToken.Token));
+            return ServiceResult<LoginResponse>.Success(new LoginResponse(accessToken, refreshToken));
         }
 
         public async Task<ServiceResult<LoginResponse>> RefreshTokenAsync(RefreshTokenRequestDto dto)
         {
             if (string.IsNullOrWhiteSpace(dto.RefreshToken))
             {
-                return ServiceResult<LoginResponse>.Failure("Brak tokena odświeżającego.");
+                return ServiceResult<LoginResponse>.Validation("Auth.RefreshTokenRequired", "Brak tokena odświeżającego.");
             }
 
+            var tokenHash = ComputeRefreshTokenHash(dto.RefreshToken.Trim());
             var existingToken = await _context.RefreshTokens
                 .Include(r => r.User)
-                .FirstOrDefaultAsync(r => r.Token == dto.RefreshToken);
+                .FirstOrDefaultAsync(r => r.Token == tokenHash);
 
             if (existingToken == null)
             {
-                return ServiceResult<LoginResponse>.Failure("Nieprawidłowy token odświeżający.");
+                return ServiceResult<LoginResponse>.Validation("Auth.InvalidRefreshToken", "Nieprawidłowy token odświeżający.");
             }
+
+            var now = _timeProvider.GetUtcNow();
+            var utcNow = now.UtcDateTime;
 
             if (existingToken.IsRevoked)
             {
@@ -226,29 +260,29 @@ namespace Granary.Api.Services.Auth
                 foreach (var t in allUserTokens)
                 {
                     t.IsRevoked = true;
-                    t.RevokedDate = DateTime.UtcNow;
+                    t.RevokedDate = utcNow;
                 }
                 await _context.SaveChangesAsync();
 
-                return ServiceResult<LoginResponse>.Failure("Wykryto naruszenie bezpieczeństwa sesji. Zaloguj się ponownie.");
+                return ServiceResult<LoginResponse>.Validation("Auth.RefreshTokenReused", "Wykryto naruszenie bezpieczeństwa sesji. Zaloguj się ponownie.");
             }
 
-            if (existingToken.ExpiryDate < DateTime.UtcNow)
+            if (existingToken.ExpiryDate < utcNow)
             {
                 existingToken.IsRevoked = true;
-                existingToken.RevokedDate = DateTime.UtcNow;
+                existingToken.RevokedDate = utcNow;
                 await _context.SaveChangesAsync();
-                return ServiceResult<LoginResponse>.Failure("Sesja wygasła. Zaloguj się ponownie.");
+                return ServiceResult<LoginResponse>.Validation("Auth.RefreshTokenExpired", "Sesja wygasła. Zaloguj się ponownie.");
             }
 
             var user = existingToken.User;
-            if (user == null || (user.LockoutEnd.HasValue && user.LockoutEnd > DateTimeOffset.UtcNow))
+            if (user == null || (user.LockoutEnd.HasValue && user.LockoutEnd > now))
             {
-                return ServiceResult<LoginResponse>.Failure("Konto użytkownika jest zablokowane.");
+                return ServiceResult<LoginResponse>.Validation("Auth.AccountLocked", "Konto użytkownika jest zablokowane.");
             }
 
             existingToken.IsRevoked = true;
-            existingToken.RevokedDate = DateTime.UtcNow;
+            existingToken.RevokedDate = utcNow;
 
             var isAdmin = await _userManager.IsInRoleAsync(user, "Administrator");
             var refreshLifetime = isAdmin ? TimeSpan.FromHours(4) : TimeSpan.FromDays(14);
@@ -256,45 +290,61 @@ namespace Granary.Api.Services.Auth
             var newAccessToken = await GenerateJwtTokenAsync(user, TimeSpan.FromMinutes(15));
             var newRefreshToken = await CreateAndSaveRefreshTokenAsync(user.Id, refreshLifetime);
 
-            return ServiceResult<LoginResponse>.Success(new LoginResponse(newAccessToken, newRefreshToken.Token));
+            return ServiceResult<LoginResponse>.Success(new LoginResponse(newAccessToken, newRefreshToken));
         }
 
         public async Task<ServiceResult> RevokeTokenAsync(RevokeTokenRequestDto dto)
         {
-            var token = await _context.RefreshTokens.FirstOrDefaultAsync(r => r.Token == dto.RefreshToken);
-            if (token != null && !token.IsRevoked)
+            if (string.IsNullOrWhiteSpace(dto.RefreshToken))
+            {
+                return ServiceResult.Success();
+            }
+
+            var tokenHash = ComputeRefreshTokenHash(dto.RefreshToken.Trim());
+            var token = await _context.RefreshTokens.FirstOrDefaultAsync(r => r.Token == tokenHash);
+            if (token is { IsRevoked: false })
             {
                 token.IsRevoked = true;
-                token.RevokedDate = DateTime.UtcNow;
+                token.RevokedDate = _timeProvider.GetUtcNow().UtcDateTime;
                 await _context.SaveChangesAsync();
             }
             return ServiceResult.Success();
         }
 
-        private async Task<RefreshToken> CreateAndSaveRefreshTokenAsync(Guid userId, TimeSpan lifetime)
+        public static string ComputeRefreshTokenHash(string rawToken)
+            => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken)));
+
+        private async Task<string> CreateAndSaveRefreshTokenAsync(Guid userId, TimeSpan lifetime)
         {
             var randomBytes = new byte[64];
-            using var rng = RandomNumberGenerator.Create();
-            rng.GetBytes(randomBytes);
-            var tokenString = Convert.ToBase64String(randomBytes);
+            RandomNumberGenerator.Fill(randomBytes);
+            var rawToken = Convert.ToBase64String(randomBytes);
+            var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
 
             var refreshToken = new RefreshToken
             {
                 Id = Guid.NewGuid(),
-                Token = tokenString,
+                Token = ComputeRefreshTokenHash(rawToken),
                 UserId = userId,
-                CreationDate = DateTime.UtcNow,
-                ExpiryDate = DateTime.UtcNow.Add(lifetime),
+                CreationDate = utcNow,
+                ExpiryDate = utcNow.Add(lifetime),
                 IsRevoked = false
             };
 
             _context.RefreshTokens.Add(refreshToken);
             await _context.SaveChangesAsync();
 
-            return refreshToken;
+            return rawToken;
         }
 
-        private async Task<ApplicationUser?> FindByIdentifierAsync(string identifier)
+        private Task RevokeAllUserSessionsAsync(ApplicationUser user)
+            => UserSessionRevoker.RevokeActiveRefreshTokensAndRotateStampAsync(
+                _context,
+                _userManager,
+                _timeProvider,
+                user);
+
+        private async Task<ApplicationUser?> FindByIdentifierAsync(string? identifier)
         {
             if (string.IsNullOrWhiteSpace(identifier)) return null;
 
@@ -311,38 +361,32 @@ namespace Granary.Api.Services.Auth
         {
             var userIdString = user.Id.ToString();
 
-            var claims = new List<Claim>
-            {
-                new Claim(JwtRegisteredClaimNames.Sub, userIdString),
-                new Claim(ClaimTypes.NameIdentifier, userIdString),
-                new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
-                new Claim(JwtRegisteredClaimNames.UniqueName, user.UserName ?? string.Empty),
-                new Claim(JwtRegisteredClaimNames.Email, user.Email ?? string.Empty),
-                new Claim(ClaimTypes.Name, user.UserName ?? string.Empty),
-                new Claim(ClaimTypes.Email, user.Email ?? string.Empty)
-            };
+            List<Claim> claims =
+            [
+                new(JwtRegisteredClaimNames.Sub, userIdString),
+                new(ClaimTypes.NameIdentifier, userIdString),
+                new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+                new(JwtRegisteredClaimNames.UniqueName, user.UserName ?? string.Empty),
+                new(JwtRegisteredClaimNames.Email, user.Email ?? string.Empty),
+                new(ClaimTypes.Name, user.UserName ?? string.Empty),
+                new(ClaimTypes.Email, user.Email ?? string.Empty),
+                new("security_stamp", user.SecurityStamp ?? string.Empty)
+            ];
 
             var userRoles = await _userManager.GetRolesAsync(user);
             foreach (var role in userRoles)
             {
-                claims.Add(new Claim(ClaimTypes.Role, role));
-                claims.Add(new Claim("role", role));
+                claims.Add(new(ClaimTypes.Role, role));
+                claims.Add(new("role", role));
             }
 
-            var secret = _configuration["JWT__Secret"] ?? _configuration["JWT:Secret"] ?? _jwtSettings.Secret;
-            var issuer = _configuration["JWT__Issuer"] ?? _configuration["JWT:Issuer"] ?? _jwtSettings.Issuer;
-            var audience = _configuration["JWT__Audience"] ?? _configuration["JWT:Audience"] ?? _jwtSettings.Audience;
-
-            if (string.IsNullOrEmpty(secret))
-                throw new InvalidOperationException("Brak klucza JWT Secret w konfiguracji.");
-
-            var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret));
+            var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwtSettings.Secret));
             var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
-            var expires = DateTime.UtcNow.Add(lifetime);
+            var expires = _timeProvider.GetUtcNow().UtcDateTime.Add(lifetime);
 
             var token = new JwtSecurityToken(
-                issuer: issuer,
-                audience: audience,
+                issuer: _jwtSettings.Issuer,
+                audience: _jwtSettings.Audience,
                 claims: claims,
                 expires: expires,
                 signingCredentials: creds
@@ -353,11 +397,26 @@ namespace Granary.Api.Services.Auth
 
         public async Task<ServiceResult> ForgotPasswordAsync(ForgotPasswordDto forgotPasswordDto)
         {
-            var user = await _userManager.FindByEmailAsync(forgotPasswordDto.Email);
+            var resolvedOrigin = _frontendUrlBuilder.ResolveAllowedOrigin(forgotPasswordDto.FrontendOrigin);
+            if (resolvedOrigin is null)
+            {
+                return ServiceResult.Validation("Auth.DisallowedOrigin", "Niedozwolony adres origin frontendu.");
+            }
+
+            var cleanEmail = forgotPasswordDto.Email?.Trim().ToLowerInvariant();
+            if (!string.IsNullOrEmpty(cleanEmail)
+                && !_identifierRateLimiter.TryConsume($"forgot:{cleanEmail}"))
+            {
+                return ServiceResult.Failure(ServiceError.RateLimited(
+                    "RateLimit.Exceeded",
+                    "Zbyt wiele próśb o reset hasła dla tego adresu. Spróbuj ponownie za chwilę."));
+            }
+
+            var user = await _userManager.FindByEmailAsync(forgotPasswordDto.Email ?? string.Empty);
             if (user == null) return ServiceResult.Success();
 
             var token = await _userManager.GeneratePasswordResetTokenAsync(user);
-            var callbackUrl = FrontendOriginResolver.BuildResetPasswordUrl(_configuration, token, user.Email!, forgotPasswordDto.FrontendOrigin);
+            var callbackUrl = _frontendUrlBuilder.BuildPasswordResetUrl(token, user.Email!, resolvedOrigin);
 
             await _emailService.SendPasswordResetEmailAsync(user.Email!, user.UserName ?? "użytkowniku", callbackUrl);
             return ServiceResult.Success();
@@ -379,7 +438,7 @@ namespace Granary.Api.Services.Auth
                     var userWithSameName = await _userManager.FindByNameAsync(cleanUsername);
                     if (userWithSameName != null && userWithSameName.Id != user.Id)
                     {
-                        return ServiceResult.Failure("Podana nazwa użytkownika jest już zajęta. Wybierz inną.");
+                        return ServiceResult.Failure(AuthErrors.UsernameTaken());
                     }
 
                     user.UserName = cleanUsername;
@@ -392,18 +451,69 @@ namespace Granary.Api.Services.Auth
                 if (!user.EmailConfirmed)
                 {
                     user.EmailConfirmed = true;
+                    await _userManager.UpdateAsync(user);
                 }
 
-                await _userManager.UpdateAsync(user);
+                await RevokeAllUserSessionsAsync(user);
                 _logger.LogInformation("Hasło i profil dla {Email} zostały pomyślnie zaktualizowane.", user.Email);
                 return ServiceResult.Success();
             }
 
             var errorMessage = string.Join(", ", result.Errors.Select(e => e.Description));
-            return ServiceResult.Failure(errorMessage);
+            return ServiceResult.Validation("Auth.PasswordResetFailed", errorMessage);
         }
 
-        public async Task<ServiceResult<LoginResponse>> HandleExternalLoginAsync()
+        public ServiceResult<ExternalChallengeCommand> BeginExternalLogin(
+            string provider,
+            string? returnUrl,
+            Func<string, string> buildCallbackUrl)
+        {
+            var frontendOrigin = _frontendUrlBuilder.ResolveAllowedOrigin(returnUrl);
+            if (frontendOrigin is null)
+            {
+                return ServiceResult<ExternalChallengeCommand>.Validation(
+                    "Auth.DisallowedOrigin",
+                    "Niedozwolony adres powrotny frontendu.");
+            }
+
+            var redirectUrl = buildCallbackUrl(frontendOrigin);
+            var properties = _signInManager.ConfigureExternalAuthenticationProperties(provider, redirectUrl);
+            properties.Items["frontendOrigin"] = frontendOrigin;
+
+            return ServiceResult<ExternalChallengeCommand>.Success(new ExternalChallengeCommand(provider, properties));
+        }
+
+        public async Task<ServiceResult<string>> CompleteExternalLoginAsync(string? returnUrl, string? remoteError)
+        {
+            var frontendOrigin = _frontendUrlBuilder.ResolveAllowedOrigin(returnUrl);
+            if (frontendOrigin is null)
+            {
+                return ServiceResult<string>.Validation(
+                    "Auth.DisallowedOrigin",
+                    "Niedozwolony adres powrotny frontendu.");
+            }
+
+            if (remoteError != null)
+            {
+                return ServiceResult<string>.Success(
+                    _frontendUrlBuilder.BuildExternalLoginErrorUrl(frontendOrigin, remoteError));
+            }
+
+            var loginResult = await HandleExternalLoginAsync();
+            if (!loginResult.IsSuccess)
+            {
+                return ServiceResult<string>.Success(
+                    _frontendUrlBuilder.BuildExternalLoginErrorUrl(frontendOrigin, loginResult.Error.Description));
+            }
+
+            return ServiceResult<string>.Success(
+                _frontendUrlBuilder.BuildExternalLoginSuccessUrl(
+                    frontendOrigin,
+                    loginResult.Data.Token,
+                    loginResult.Data.RefreshToken));
+        }
+
+        private async Task<ServiceResult<LoginResponse>> HandleExternalLoginAsync()
         {
             var info = await _signInManager.GetExternalLoginInfoAsync();
             if (info == null)
@@ -414,12 +524,27 @@ namespace Granary.Api.Services.Auth
 
             var signInResult = await _signInManager.ExternalLoginSignInAsync(info.LoginProvider, info.ProviderKey, isPersistent: false, bypassTwoFactor: true);
 
+            if (signInResult.IsLockedOut)
+            {
+                return ServiceResult<LoginResponse>.Validation("Auth.AccountLocked", "Konto użytkownika jest zablokowane.");
+            }
+
             if (signInResult.Succeeded)
             {
                 var user = await _userManager.FindByLoginAsync(info.LoginProvider, info.ProviderKey);
-                var token = await GenerateJwtTokenAsync(user!, TimeSpan.FromMinutes(15));
-                var refreshToken = await CreateAndSaveRefreshTokenAsync(user!.Id, TimeSpan.FromDays(14));
-                return ServiceResult<LoginResponse>.Success(new LoginResponse(token, refreshToken.Token));
+                if (user is null)
+                {
+                    return ServiceResult<LoginResponse>.Failure(AuthErrors.ExternalAuthFailed(info.LoginProvider));
+                }
+
+                if (await _userManager.IsLockedOutAsync(user))
+                {
+                    return ServiceResult<LoginResponse>.Validation("Auth.AccountLocked", "Konto użytkownika jest zablokowane.");
+                }
+
+                var token = await GenerateJwtTokenAsync(user, TimeSpan.FromMinutes(15));
+                var refreshToken = await CreateAndSaveRefreshTokenAsync(user.Id, TimeSpan.FromDays(14));
+                return ServiceResult<LoginResponse>.Success(new LoginResponse(token, refreshToken));
             }
             else
             {
@@ -427,6 +552,15 @@ namespace Granary.Api.Services.Auth
                 if (string.IsNullOrEmpty(email))
                 {
                     return ServiceResult<LoginResponse>.Failure(AuthErrors.EmailRequired());
+                }
+
+                var emailVerified = info.Principal.FindFirstValue("email_verified")
+                    ?? info.Principal.FindFirstValue("urn:google:email_verified");
+                if (!string.Equals(emailVerified, "true", StringComparison.OrdinalIgnoreCase))
+                {
+                    return ServiceResult<LoginResponse>.Validation(
+                        "Auth.ExternalEmailUnverified",
+                        "Adres e-mail u zewnętrznego dostawcy nie jest zweryfikowany.");
                 }
 
                 var user = await _userManager.FindByEmailAsync(email);
@@ -447,6 +581,23 @@ namespace Granary.Api.Services.Auth
 
                     await _userManager.AddToRoleAsync(user, "User");
                 }
+                else
+                {
+                    if (await _userManager.IsLockedOutAsync(user))
+                    {
+                        return ServiceResult<LoginResponse>.Validation("Auth.AccountLocked", "Konto użytkownika jest zablokowane.");
+                    }
+
+                    if (!user.EmailConfirmed)
+                    {
+                        user.EmailConfirmed = true;
+                        var updateResult = await _userManager.UpdateAsync(user);
+                        if (!updateResult.Succeeded)
+                        {
+                            return ServiceResult<LoginResponse>.Failure(AuthErrors.AccountLinkingFailed());
+                        }
+                    }
+                }
 
                 var addLoginResult = await _userManager.AddLoginAsync(user, info);
                 if (!addLoginResult.Succeeded)
@@ -456,12 +607,21 @@ namespace Granary.Api.Services.Auth
 
                 var token = await GenerateJwtTokenAsync(user, TimeSpan.FromMinutes(15));
                 var refreshToken = await CreateAndSaveRefreshTokenAsync(user.Id, TimeSpan.FromDays(14));
-                return ServiceResult<LoginResponse>.Success(new LoginResponse(token, refreshToken.Token));
+                return ServiceResult<LoginResponse>.Success(new LoginResponse(token, refreshToken));
             }
         }
 
-        public async Task<ServiceResult> LogoutAsync()
+        public async Task<ServiceResult> LogoutAsync(Guid userId)
         {
+            if (userId != Guid.Empty)
+            {
+                var user = await _userManager.FindByIdAsync(userId.ToString());
+                if (user is not null)
+                {
+                    await RevokeAllUserSessionsAsync(user);
+                }
+            }
+
             await _signInManager.SignOutAsync();
             return ServiceResult.Success();
         }
