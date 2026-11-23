@@ -1,12 +1,8 @@
-﻿using Granary.Api.Models.DatabaseModels;
-using Granary.Api.Models.Dto.Auth;
-using Granary.Api.Services.Auth;
+﻿using Granary.Api.Models.Dto.Auth;
 using Granary.Api.Services.Interfaces;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using System.Net;
 
 namespace Granary.Api.Controllers
 {
@@ -23,17 +19,10 @@ namespace Granary.Api.Controllers
     public class AuthController : GranaryBaseController
     {
         private readonly IAuthService _authService;
-        private readonly SignInManager<ApplicationUser> _signInManager;
-        private readonly IConfiguration _configuration;
 
-        public AuthController(
-            IAuthService authService,
-            IConfiguration configuration,
-            SignInManager<ApplicationUser> signInManager)
+        public AuthController(IAuthService authService)
         {
             _authService = authService;
-            _signInManager = signInManager;
-            _configuration = configuration;
         }
 
         /// <summary>
@@ -47,9 +36,12 @@ namespace Granary.Api.Controllers
         /// <param name="registerDto">Model zawierający adres e-mail kandydata.</param>
         /// <response code="200">Wiadomość z linkiem została wysłana (lub konto już istnieje - silent flow).</response>
         /// <response code="400">Błędny format adresu e-mail.</response>
+        /// <response code="429">Zbyt wiele prób rejestracji (Rate Limit).</response>
+        [EnableRateLimiting("LoginPolicy")]
         [HttpPost("register")]
         [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
         public async Task<IActionResult> Register([FromBody] RegisterDto registerDto)
         {
             var result = await _authService.RegisterAsync(registerDto);
@@ -64,7 +56,7 @@ namespace Granary.Api.Controllers
         /// <response code="400">Token aktywacyjny jest nieprawidłowy lub wygasł.</response>
         [HttpPost("confirm-email")]
         [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
         public async Task<IActionResult> ConfirmEmail([FromBody] ConfirmEmailDto confirmEmailDto)
         {
             var result = await _authService.ConfirmEmailAsync(confirmEmailDto);
@@ -87,7 +79,8 @@ namespace Granary.Api.Controllers
         [EnableRateLimiting("LoginPolicy")]
         [HttpPost("login")]
         [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
         public async Task<IActionResult> Login([FromBody] LoginDto loginDto)
         {
             var result = await _authService.Login(loginDto);
@@ -108,7 +101,8 @@ namespace Granary.Api.Controllers
         [EnableRateLimiting("LoginPolicy")]
         [HttpPost("admin-login")]
         [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
         public async Task<IActionResult> AdminLogin([FromBody] LoginDto loginDto)
         {
             var result = await _authService.AdminLogin(loginDto);
@@ -129,7 +123,7 @@ namespace Granary.Api.Controllers
         /// <response code="400">Token jest nieprawidłowy, wygasł lub wykryto próbę naruszenia bezpieczeństwa sesji.</response>
         [HttpPost("refresh-token")]
         [ProducesResponseType(typeof(LoginResponse), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
         public async Task<IActionResult> RefreshToken([FromBody] RefreshTokenRequestDto dto)
         {
             var result = await _authService.RefreshTokenAsync(dto);
@@ -144,6 +138,7 @@ namespace Granary.Api.Controllers
         /// <response code="200">Token został oznaczony jako unieważniony.</response>
         [HttpPost("revoke-token")]
         [ProducesResponseType(StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
         public async Task<IActionResult> RevokeToken([FromBody] RevokeTokenRequestDto dto)
         {
             var result = await _authService.RevokeTokenAsync(dto);
@@ -159,8 +154,12 @@ namespace Granary.Api.Controllers
         /// </remarks>
         /// <param name="forgotPasswordDto">Adres e-mail konta.</param>
         /// <response code="200">Wiadomość została wysłana, jeśli adres istnieje w systemie.</response>
+        /// <response code="429">Zbyt wiele próśb o reset hasła (Rate Limit).</response>
+        [EnableRateLimiting("LoginPolicy")]
         [HttpPost("forgot-password")]
         [ProducesResponseType(StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
         public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordDto forgotPasswordDto)
         {
             var result = await _authService.ForgotPasswordAsync(forgotPasswordDto);
@@ -180,7 +179,8 @@ namespace Granary.Api.Controllers
         /// <response code="400">Token wygasł, hasło nie spełnia wymagań lub wybrana nazwa użytkownika jest już zajęta.</response>
         [HttpPost("reset-password")]
         [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
         public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordDto resetPasswordDto)
         {
             var result = await _authService.ResetPasswordAsync(resetPasswordDto);
@@ -196,18 +196,20 @@ namespace Granary.Api.Controllers
         [HttpGet("external-login")]
         [AllowAnonymous]
         [ProducesResponseType(StatusCodes.Status302Found)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
         public IActionResult ExternalLogin(string provider = "Google", string? returnUrl = null)
         {
-            var frontendOrigin = FrontendOriginResolver.Resolve(_configuration, returnUrl);
-            if (frontendOrigin is null)
+            var result = _authService.BeginExternalLogin(
+                provider,
+                returnUrl,
+                origin => Url.Action(nameof(ExternalLoginCallback), null, new { returnUrl = origin })!);
+
+            if (result.IsFailure)
             {
-                return Problem("Brak poprawnego FRONTEND_BASE_URL lub origin nie jest dozwolony.");
+                return HandleServiceResult(result);
             }
 
-            var redirectUrl = Url.Action(nameof(ExternalLoginCallback), null, new { returnUrl = frontendOrigin });
-            var properties = _signInManager.ConfigureExternalAuthenticationProperties(provider, redirectUrl);
-            properties.Items["frontendOrigin"] = frontendOrigin;
-            return new ChallengeResult(provider, properties);
+            return new ChallengeResult(result.Data.Provider, result.Data.Properties);
         }
 
         /// <summary>
@@ -219,26 +221,17 @@ namespace Granary.Api.Controllers
         /// </remarks>
         [HttpGet("external-login-callback")]
         [AllowAnonymous]
+        [ProducesResponseType(StatusCodes.Status302Found)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
         public async Task<IActionResult> ExternalLoginCallback(string? returnUrl = null, string? remoteError = null)
         {
-            var frontendUrl = FrontendOriginResolver.Resolve(_configuration, returnUrl);
-            if (frontendUrl is null)
+            var result = await _authService.CompleteExternalLoginAsync(returnUrl, remoteError);
+            if (result.IsFailure)
             {
-                return Problem("Brak poprawnego FRONTEND_BASE_URL lub origin nie jest dozwolony.");
+                return HandleServiceResult(result);
             }
 
-            if (remoteError != null)
-            {
-                return Redirect($"{frontendUrl}/login?error={WebUtility.UrlEncode(remoteError)}");
-            }
-
-            var result = await _authService.HandleExternalLoginAsync();
-            if (!result.IsSuccess)
-            {
-                return Redirect($"{frontendUrl}/login?error={WebUtility.UrlEncode(result.Error.Description)}");
-            }
-
-            return Redirect($"{frontendUrl}/login-success?token={result.Data.Token}&refreshToken={result.Data.RefreshToken}");
+            return Redirect(result.Data);
         }
 
         /// <summary>
@@ -250,10 +243,10 @@ namespace Granary.Api.Controllers
         [Authorize]
         [HttpPost("logout")]
         [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         public async Task<IActionResult> Logout()
         {
-            var result = await _authService.LogoutAsync();
+            var result = await _authService.LogoutAsync(CurrentActor.UserId);
             return HandleServiceResult(result);
         }
     }

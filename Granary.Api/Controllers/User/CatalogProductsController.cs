@@ -1,11 +1,13 @@
 ﻿using Granary.Api.Models.Dto;
 using Granary.Api.Models.Dto.Catalog;
 using Granary.Api.Services.Ai;
+using Granary.Api.Services.Catalog;
 using Granary.Api.Services.Interfaces;
+using Granary.Api.Services.Results;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Granary.Api.Controllers.Mobile
+namespace Granary.Api.Controllers.User
 {
     /// <summary>
     /// Zarządzanie katalogiem produktów żywnościowych oraz rozpoznawaniem obrazów AI.
@@ -42,14 +44,14 @@ namespace Granary.Api.Controllers.Mobile
         /// <returns>Lista dopasowanych produktów katalogowych (maksymalnie 50 wyników).</returns>
         [HttpGet]
         [ProducesResponseType(typeof(IEnumerable<CatalogProductDto>), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         public async Task<IActionResult> Search(
             [FromQuery] string? query,
             [FromQuery] Guid? categoryId,
             [FromQuery] bool excludePantry = false,
             [FromQuery] string lang = "pl")
         {
-            var result = await _catalogService.SearchAsync(query, categoryId, excludePantry, lang);
+            var result = await _catalogService.SearchAsync(query, categoryId, excludePantry, CurrentActor, lang, HttpContext.RequestAborted);
             return HandleServiceResult(result);
         }
 
@@ -65,17 +67,14 @@ namespace Granary.Api.Controllers.Mobile
         /// <returns>Rozpoznane dane produktu wraz z przewidywanym terminem ważności.</returns>
         [HttpPost("recognize-image")]
         [Consumes("multipart/form-data")]
-        [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        public async Task<IActionResult> RecognizeImage(IFormFile image)
+        [ProducesResponseType(typeof(ScannedProductDto), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
+        public async Task<IActionResult> RecognizeImage(IFormFile? image)
         {
-            if (image == null || image.Length == 0)
-            {
-                return BadRequest("Nie przesłano pliku ze zdjęciem.");
-            }
-
-            var result = await _visionService.RecognizeProductFromImageAsync(image);
+            await using var uploadedFile = ToUploadedFile(image);
+            var result = await _visionService.RecognizeProductFromImageAsync(uploadedFile, HttpContext.RequestAborted);
             return HandleServiceResult(result);
         }
 
@@ -89,10 +88,10 @@ namespace Granary.Api.Controllers.Mobile
         /// <returns>Lista dostępnych kategorii produktów.</returns>
         [HttpGet("categories")]
         [ProducesResponseType(typeof(IEnumerable<CategoryDto>), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         public async Task<IActionResult> GetCategories([FromQuery] string lang = "pl")
         {
-            var result = await _catalogService.GetCategoriesAsync(lang);
+            var result = await _catalogService.GetCategoriesAsync(lang, HttpContext.RequestAborted);
             return HandleServiceResult(result);
         }
 
@@ -107,22 +106,28 @@ namespace Granary.Api.Controllers.Mobile
         /// <returns>Utworzony lub odnaleziony produkt katalogowy.</returns>
         [HttpPost("custom")]
         [ProducesResponseType(typeof(CatalogProductDto), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
         public async Task<IActionResult> CreateCustom([FromBody] CatalogProductDto dto)
         {
-            if (string.IsNullOrWhiteSpace(dto.Name))
+            var resolved = await _catalogService.ResolveOrCreateProductAsync(
+                new CustomProductResolutionItem(
+                    dto?.Name ?? string.Empty,
+                    dto is { CategoryId: var cid } && cid != Guid.Empty ? cid : null,
+                    dto?.DefaultUnit,
+                    dto?.ImageUrl,
+                    dto is { DefaultShelfLifeDays: > 0 } ? dto.DefaultShelfLifeDays : null),
+                CurrentActor.UserId,
+                HttpContext.RequestAborted);
+
+            if (resolved.IsFailure)
             {
-                return BadRequest("Nazwa produktu jest wymagana.");
+                return HandleServiceResult(resolved);
             }
 
-            var productId = await _catalogService.GetOrCreateCustomProductAsync(
-                dto.Name,
-                dto.CategoryId != Guid.Empty ? dto.CategoryId : null,
-                dto.DefaultUnit,
-                dto.ImageUrl
-            );
-
-            return HandleServiceResult(await _catalogService.GetByIdAsync(productId));
+            return HandleServiceResult(await _catalogService.GetByIdAsync(resolved.Data.ProductId, CurrentActor, ct: HttpContext.RequestAborted));
         }
     }
 }

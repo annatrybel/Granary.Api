@@ -1,4 +1,4 @@
-﻿using Granary.Api.Models.Dto;
+using Granary.Api.Models.Dto;
 using Granary.Api.Models.Dto.Pantry;
 using Granary.Api.Models.Enums;
 using Granary.Api.Services.Ai;
@@ -7,7 +7,7 @@ using Granary.Api.Services.Results;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Granary.Api.Controllers.Mobile
+namespace Granary.Api.Controllers.User
 {
     /// <summary>
     /// Zarządzanie produktami w spiżarni, zamrażarce i lodówce użytkownika.
@@ -41,12 +41,12 @@ namespace Granary.Api.Controllers.Mobile
         /// <returns>Lista pozycji w magazynie użytkownika.</returns>
         [HttpGet]
         [ProducesResponseType(typeof(IEnumerable<PantryItemDto>), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         public async Task<IActionResult> GetMyItems(
             [FromQuery] StorageLocation? location,
             [FromQuery] string lang = "pl")
         {
-            var result = await _pantryService.GetUserItemsAsync(lang, location);
+            var result = await _pantryService.GetUserItemsAsync(CurrentActor.UserId, lang, location, HttpContext.RequestAborted);
             return HandleServiceResult(result);
         }
 
@@ -60,10 +60,10 @@ namespace Granary.Api.Controllers.Mobile
         /// <returns>Statystyki Zero-Waste użytkownika.</returns>
         [HttpGet("stats")]
         [ProducesResponseType(typeof(PantryZeroWasteStatsDto), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         public async Task<IActionResult> GetStats()
         {
-            var result = await _pantryService.GetZeroWasteStatsAsync();
+            var result = await _pantryService.GetZeroWasteStatsAsync(CurrentActor.UserId, HttpContext.RequestAborted);
             return HandleServiceResult(result);
         }
 
@@ -79,13 +79,15 @@ namespace Granary.Api.Controllers.Mobile
         /// <returns>Utworzony lub zaktualizowany element spiżarni.</returns>
         [HttpPost]
         [ProducesResponseType(typeof(PantryItemDto), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
         public async Task<IActionResult> AddToPantry(
             [FromBody] CreateOrUpdatePantryItemDto dto,
             [FromQuery] string lang = "pl")
         {
-            var result = await _pantryService.AddItemAsync(dto, lang);
+            var result = await _pantryService.AddItemAsync(CurrentActor.UserId, dto, lang, HttpContext.RequestAborted);
             return HandleServiceResult(result);
         }
 
@@ -102,15 +104,15 @@ namespace Granary.Api.Controllers.Mobile
         /// <returns>Zaktualizowany element spiżarni.</returns>
         [HttpPut("{id:guid}")]
         [ProducesResponseType(typeof(PantryItemDto), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
         public async Task<IActionResult> UpdateItem(
             Guid id,
             [FromBody] CreateOrUpdatePantryItemDto dto,
             [FromQuery] string lang = "pl")
         {
-            var result = await _pantryService.UpdateItemAsync(id, dto, lang);
+            var result = await _pantryService.UpdateItemAsync(CurrentActor.UserId, id, dto, lang, HttpContext.RequestAborted);
             return HandleServiceResult(result);
         }
 
@@ -119,12 +121,12 @@ namespace Granary.Api.Controllers.Mobile
         /// </summary>
         /// <param name="id">Identyfikator pozycji w spiżarni.</param>
         [HttpPost("{id:guid}/consume")]
-        [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(bool), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
         public async Task<IActionResult> ConsumeItem(Guid id)
         {
-            var result = await _pantryService.ResolveItemAsync(id, PantryItemStatus.Consumed);
+            var result = await _pantryService.ResolveItemAsync(CurrentActor.UserId, id, PantryItemStatus.Consumed, HttpContext.RequestAborted);
             return HandleServiceResult(result);
         }
 
@@ -133,12 +135,12 @@ namespace Granary.Api.Controllers.Mobile
         /// </summary>
         /// <param name="id">Identyfikator pozycji w spiżarni.</param>
         [HttpPost("{id:guid}/waste")]
-        [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(bool), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
         public async Task<IActionResult> WasteItem(Guid id)
         {
-            var result = await _pantryService.ResolveItemAsync(id, PantryItemStatus.Wasted);
+            var result = await _pantryService.ResolveItemAsync(CurrentActor.UserId, id, PantryItemStatus.Wasted, HttpContext.RequestAborted);
             return HandleServiceResult(result);
         }
 
@@ -152,12 +154,12 @@ namespace Granary.Api.Controllers.Mobile
         /// </remarks>
         /// <param name="id">Identyfikator pozycji w spiżarni.</param>
         [HttpDelete("{id:guid}")]
-        [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        [ProducesResponseType(StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(bool), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
         public async Task<IActionResult> DeleteItem(Guid id)
         {
-            var result = await _pantryService.DeleteItemAsync(id);
+            var result = await _pantryService.DeleteItemAsync(CurrentActor.UserId, id, HttpContext.RequestAborted);
             return HandleServiceResult(result);
         }
 
@@ -165,21 +167,17 @@ namespace Granary.Api.Controllers.Mobile
         /// Generuje realistyczne zdjęcie produktu spożywczego przy użyciu sztucznej inteligencji (AI Image Generator).
         /// </summary>
         /// <param name="request">Nazwa produktu, dla którego generowane jest zdjęcie.</param>
+        /// <param name="ct">Token anulowania żądania.</param>
         /// <returns>Wygenerowany adres URL do pliku graficznego.</returns>
         [HttpPost("generate-product-image")]
         [ProducesResponseType(typeof(string), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        public async Task<IActionResult> GenerateProductImage([FromBody] GenerateProductImageRequestDto request)
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
+        public async Task<IActionResult> GenerateProductImage([FromBody] GenerateProductImageRequestDto request, CancellationToken ct)
         {
-            if (string.IsNullOrWhiteSpace(request.Name))
-                return HandleServiceResult(ServiceResult<string>.Failure("Nazwa produktu jest wymagana."));
-
-            var result = await _imageService.GenerateProductImageAsync(request.Name);
-
-            if (!result.IsValid)
-                return HandleServiceResult(ServiceResult<string>.Failure(result.ErrorMessage ?? "Błąd generowania obrazu."));
-
-            return HandleServiceResult(ServiceResult<string>.Success(result.ImageUrl!));
+            var result = await _imageService.GenerateProductImageAsync(request?.Name, ct);
+            return HandleServiceResult(result);
         }
     }
 }

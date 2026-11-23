@@ -1,10 +1,8 @@
-﻿using Granary.Api.Models;
-using Granary.Api.Models.DatabaseModels;
+using Granary.Api.Filters;
 using Granary.Api.Models.Dto.Translations;
-using Granary.Api.Services.Interfaces;
+using Granary.Api.Services.Localization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace Granary.Api.Controllers
 {
@@ -12,37 +10,21 @@ namespace Granary.Api.Controllers
     [Route("api/[controller]")]
     public class TranslationsController : GranaryBaseController
     {
-        private readonly GranaryDbContext _context;
-        private readonly IAiTranslationService _aiService;
+        private readonly ILocalizationService _localizationService;
 
-        public TranslationsController(GranaryDbContext context, IAiTranslationService aiService)
+        public TranslationsController(ILocalizationService localizationService)
         {
-            _context = context;
-            _aiService = aiService;
+            _localizationService = localizationService;
         }
 
         /// <summary>
         /// Pobiera słownik UI dla wskazanego języka (np. "en", "pl").
         /// </summary>
         [HttpGet("{langCode}")]
-        public async Task<IActionResult> GetTranslations(string langCode)
+        [ProducesResponseType(typeof(IReadOnlyDictionary<string, string>), StatusCodes.Status200OK)]
+        public async Task<IActionResult> GetTranslations(string langCode, CancellationToken ct)
         {
-            var normalizedCode = (langCode ?? "pl").Trim().ToLower();
-
-            var targetLanguage = await _context.Languages
-                .AsNoTracking()
-                .FirstOrDefaultAsync(l => l.Code.ToLower() == normalizedCode);
-
-            if (targetLanguage == null)
-            {
-                return Ok(new Dictionary<string, string>());
-            }
-
-            var dict = await _context.UiTranslations
-                .AsNoTracking()
-                .Where(t => t.LanguageId == targetLanguage.Id)
-                .ToDictionaryAsync(t => t.Key, t => t.Value);
-
+            var dict = await _localizationService.GetUiDictionaryAsync(langCode, ct);
             return Ok(dict);
         }
 
@@ -51,107 +33,32 @@ namespace Granary.Api.Controllers
         /// </summary>
         [Authorize(Roles = "Administrator")]
         [HttpPost("sync-ai")]
-        public async Task<IActionResult> SyncTranslations()
+        [ProducesResponseType(typeof(AiTranslationSyncResultDto), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+        public async Task<IActionResult> SyncTranslations(CancellationToken ct)
         {
-            // Jedno jasne wywołanie tłumaczące wszystko (UI + Produkty + Przepisy)
-            var (totalCount, message) = await _aiService.SyncAllAsync();
-
-            return Ok(new
-            {
-                success = true,
-                count = totalCount,
-                message = message
-            });
+            var result = await _localizationService.SyncMissingTranslationsWithAiAsync(ct);
+            return HandleServiceResult(result);
         }
 
-
-        public class SyncTranslationsPayloadDto
-        {
-            public List<TranslationKeyItemDto> Keys { get; set; } = new();
-            public bool PruneStale { get; set; } = true;
-        }
-
-        public class TranslationKeyItemDto
-        {
-            public string Key { get; set; } = string.Empty;
-            public string DefaultValue { get; set; } = string.Empty;
-        }
-
+        /// <summary>
+        /// Synchronizuje bazowe klucze UI z pipeline'u frontendowego lub przez Administratora.
+        /// Wymaga poprawnego nagłówka X-Deploy-Secret lub tokenu JWT z rolą Administrator.
+        /// </summary>
+        [TypeFilter(typeof(DeploySecretOrAdminFilter))]
         [HttpPost("sync-catalog")]
-        [AllowAnonymous] // Na produkcji możesz zabezpieczyć nagłówkiem X-Deploy-Secret
-        public async Task<IActionResult> SyncCatalogKeys([FromBody] SyncTranslationsPayloadDto payload)
+        [ProducesResponseType(typeof(SyncTranslationsResultDto), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+        public async Task<IActionResult> SyncCatalogKeys([FromBody] SyncTranslationsPayloadDto payload, CancellationToken ct)
         {
-            var defaultLang = await _context.Languages
-                .FirstOrDefaultAsync(l => l.IsDefault || l.Code == "pl");
-
-            if (defaultLang == null)
-            {
-                return BadRequest("Brak zdefiniowanego języka domyślnego w tabeli Languages.");
-            }
-
-            var existingTranslations = await _context.UiTranslations
-                .Where(t => t.LanguageId == defaultLang.Id)
-                .ToDictionaryAsync(t => t.Key, t => t);
-
-            int added = 0;
-            int updated = 0;
-            int pruned = 0;
-
-            var incomingKeys = new HashSet<string>();
-
-            foreach (var item in payload.Keys.Where(k => !string.IsNullOrWhiteSpace(k.Key)))
-            {
-                var cleanKey = item.Key.Trim();
-                var cleanValue = item.DefaultValue.Trim();
-                incomingKeys.Add(cleanKey);
-
-                if (existingTranslations.TryGetValue(cleanKey, out var existing))
-                {
-                    if (existing.Value != cleanValue)
-                    {
-                        existing.Value = cleanValue;
-
-                        var foreignTranslations = await _context.UiTranslations
-                            .Where(t => t.Key == cleanKey && t.LanguageId != defaultLang.Id)
-                            .ToListAsync();
-
-                        _context.UiTranslations.RemoveRange(foreignTranslations);
-                        updated++;
-                    }
-                }
-                else
-                {
-                    _context.UiTranslations.Add(new UiTranslation
-                    {
-                        Id = Guid.NewGuid(),
-                        LanguageId = defaultLang.Id,
-                        Key = cleanKey,
-                        Value = cleanValue
-                    });
-                    added++;
-                }
-            }
-
-            if (payload.PruneStale)
-            {
-                var staleKeys = existingTranslations.Keys
-                    .Where(k => !incomingKeys.Contains(k))
-                    .ToList();
-
-                if (staleKeys.Any())
-                {
-                    var obsoleteRecords = await _context.UiTranslations
-                        .Where(t => staleKeys.Contains(t.Key))
-                        .ToListAsync();
-
-                    _context.UiTranslations.RemoveRange(obsoleteRecords);
-                    pruned = staleKeys.Count;
-                }
-            }
-
-            await _context.SaveChangesAsync();
-
-            return Ok(new { added, updated, pruned });
+            var result = await _localizationService.SyncUiCatalogKeysAsync(payload, ct);
+            return HandleServiceResult(result);
         }
     }
 }

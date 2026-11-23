@@ -1,7 +1,6 @@
-﻿using Granary.Api.Models;
 using Granary.Api.Models.Dto.Languages;
+using Granary.Api.Services.Localization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace Granary.Api.Controllers
 {
@@ -9,23 +8,18 @@ namespace Granary.Api.Controllers
     [Route("api/[controller]")]
     public class LanguagesController : GranaryBaseController
     {
-        private readonly GranaryDbContext _context;
+        private readonly ILocalizationService _localizationService;
 
-        public LanguagesController(GranaryDbContext context)
+        public LanguagesController(ILocalizationService localizationService)
         {
-            _context = context;
+            _localizationService = localizationService;
         }
 
         [HttpGet]
-        public async Task<ActionResult<IEnumerable<LanguageDto>>> GetLanguages()
+        [ProducesResponseType(typeof(IReadOnlyList<LanguageDto>), StatusCodes.Status200OK)]
+        public async Task<ActionResult<IReadOnlyList<LanguageDto>>> GetLanguages(CancellationToken ct)
         {
-            var langs = await _context.Languages
-                .AsNoTracking()
-                .Where(l => l.IsActive)
-                .OrderBy(l => l.DisplayOrder)
-                .Select(l => new LanguageDto(l.Id, l.Code, l.Name, l.FlagEmoji, l.IsDefault))
-                .ToListAsync();
-
+            var langs = await _localizationService.GetActiveLanguagesAsync(ct);
             return Ok(langs);
         }
     }
