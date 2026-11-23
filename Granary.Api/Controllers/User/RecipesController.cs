@@ -1,12 +1,11 @@
-﻿using Granary.Api.Models.Dto;
+using Granary.Api.Models.Dto;
 using Granary.Api.Models.Dto.Recipes;
 using Granary.Api.Services.Ai;
 using Granary.Api.Services.Interfaces;
-using Granary.Api.Services.Results;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Granary.Api.Controllers.Mobile
+namespace Granary.Api.Controllers.User
 {
     [ApiController]
     [Authorize]
@@ -15,14 +14,10 @@ namespace Granary.Api.Controllers.Mobile
     public class RecipesController : GranaryBaseController
     {
         private readonly IRecipeService _recipeService;
-        private readonly ICustomRecipeService _customRecipeService;
 
-        public RecipesController(
-            IRecipeService recipeService,
-            ICustomRecipeService customRecipeService)
+        public RecipesController(IRecipeService recipeService)
         {
             _recipeService = recipeService;
-            _customRecipeService = customRecipeService;
         }
 
         /// <summary>
@@ -31,9 +26,10 @@ namespace Granary.Api.Controllers.Mobile
         /// </summary>
         [HttpGet]
         [ProducesResponseType(typeof(PagedResult<RecipeMatchDto>), StatusCodes.Status200OK)]
-        public async Task<IActionResult> GetRecipes([FromQuery] RecipeFilterQueryDto filter)
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        public async Task<IActionResult> GetRecipes([FromQuery] RecipeFilterQueryDto filter, CancellationToken ct)
         {
-            var result = await _recipeService.GetFilteredRecipesAsync(filter);
+            var result = await _recipeService.GetFilteredRecipesAsync(CurrentActor.UserId, filter, ct);
             return HandleServiceResult(result);
         }
 
@@ -42,10 +38,11 @@ namespace Granary.Api.Controllers.Mobile
         /// </summary>
         [HttpGet("{id:guid}")]
         [ProducesResponseType(typeof(RecipeDetailDto), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status404NotFound)]
-        public async Task<IActionResult> GetById(Guid id, [FromQuery] string lang = "pl")
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> GetById(Guid id, [FromQuery] string lang = "pl", CancellationToken ct = default)
         {
-            var result = await _recipeService.GetByIdAsync(id, lang);
+            var result = await _recipeService.GetByIdAsync(CurrentActor.UserId, id, lang, ct);
             return HandleServiceResult(result);
         }
 
@@ -54,9 +51,11 @@ namespace Granary.Api.Controllers.Mobile
         /// </summary>
         [HttpPost("{id:guid}/favorite")]
         [ProducesResponseType(typeof(bool), StatusCodes.Status200OK)]
-        public async Task<IActionResult> ToggleFavorite(Guid id)
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> ToggleFavorite(Guid id, CancellationToken ct)
         {
-            var result = await _recipeService.ToggleFavoriteAsync(id);
+            var result = await _recipeService.ToggleFavoriteAsync(CurrentActor.UserId, id, ct);
             return HandleServiceResult(result);
         }
 
@@ -65,9 +64,12 @@ namespace Granary.Api.Controllers.Mobile
         /// </summary>
         [HttpPost("{id:guid}/vote")]
         [ProducesResponseType(typeof(VoteResultDto), StatusCodes.Status200OK)]
-        public async Task<IActionResult> Vote(Guid id, [FromBody] VoteRecipeRequest request)
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> Vote(Guid id, [FromBody] VoteRecipeRequest request, CancellationToken ct)
         {
-            var result = await _recipeService.VoteRecipeAsync(id, request.IsLike);
+            var result = await _recipeService.VoteRecipeAsync(CurrentActor.UserId, id, request.IsLike, ct);
             return HandleServiceResult(result);
         }
 
@@ -76,62 +78,66 @@ namespace Granary.Api.Controllers.Mobile
         /// </summary>
         [HttpPost]
         [ProducesResponseType(typeof(RecipeDetailDto), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        public async Task<IActionResult> CreateCustomRecipe([FromBody] CreateCustomRecipeDto dto)
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+        public async Task<IActionResult> CreateCustomRecipe([FromBody] CreateCustomRecipeDto dto, CancellationToken ct)
         {
-            var result = await _customRecipeService.CreateCustomRecipeAsync(dto);
+            var result = await _recipeService.CreateCustomRecipeAsync(CurrentActor.UserId, dto, ct);
             return HandleServiceResult(result);
         }
 
         [HttpDelete("{id:guid}")]
         [ProducesResponseType(typeof(bool), StatusCodes.Status200OK)]
-        public async Task<IActionResult> Delete(Guid id)
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
         {
-            var result = await _customRecipeService.DeleteRecipeAsync(id);
+            var result = await _recipeService.DeleteRecipeAsync(CurrentActor.UserId, id, ct);
             return HandleServiceResult(result);
         }
 
         [HttpPut("{id:guid}")]
         [ProducesResponseType(typeof(RecipeDetailDto), StatusCodes.Status200OK)]
-        public async Task<IActionResult> Update(Guid id, [FromBody] CreateCustomRecipeDto dto)
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+        public async Task<IActionResult> Update(Guid id, [FromBody] CreateCustomRecipeDto dto, CancellationToken ct)
         {
-            var result = await _customRecipeService.UpdateCustomRecipeAsync(id, dto);
+            var result = await _recipeService.UpdateCustomRecipeAsync(CurrentActor.UserId, id, dto, ct);
             return HandleServiceResult(result);
         }
 
         [HttpPost("{id:guid}/cook")]
-        public async Task<IActionResult> Cook([FromRoute] Guid id, [FromQuery] string lang = "pl")
+        [ProducesResponseType(typeof(IEnumerable<DeductedIngredientDto>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+        public async Task<IActionResult> Cook([FromRoute] Guid id, [FromQuery] string lang = "pl", CancellationToken ct = default)
         {
-            var result = await _recipeService.CookRecipeAsync(id, lang);
+            var result = await _recipeService.CookRecipeAsync(CurrentActor.UserId, id, lang, ct);
             return HandleServiceResult(result);
         }
-
-        public record GenerateRecipeImageRequest(string Title);
-
 
         /// <summary>
         /// Generuje obraz potrawy przy użyciu sztucznej inteligencji.
         /// </summary>
         [HttpPost("generate-image")]
         [ProducesResponseType(typeof(GeneratedRecipeImageDto), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
         public async Task<IActionResult> GenerateRecipeImage(
             [FromBody] GenerateRecipeImageRequest request,
-            [FromServices] IAiImageService imageService)
+            [FromServices] IAiImageService imageService,
+            CancellationToken ct)
         {
-            if (string.IsNullOrWhiteSpace(request?.Title))
-            {
-                return HandleServiceResult(ServiceResult<GeneratedRecipeImageDto>.Failure("Tytuł przepisu jest wymagany."));
-            }
-
-            var (isValid, imageUrl, errorMessage) = await imageService.GenerateRecipeImageAsync(request.Title);
-
-            if (!isValid || string.IsNullOrWhiteSpace(imageUrl))
-            {
-                return HandleServiceResult(ServiceResult<GeneratedRecipeImageDto>.Failure(errorMessage ?? "Nie udało się wygenerować obrazu."));
-            }
-
-            return HandleServiceResult(ServiceResult<GeneratedRecipeImageDto>.Success(new GeneratedRecipeImageDto(imageUrl)));
+            var result = await imageService.GenerateRecipeImageAsync(request?.Title, ct);
+            return HandleServiceResult(result);
         }
 
         /// <summary>
@@ -139,9 +145,10 @@ namespace Granary.Api.Controllers.Mobile
         /// </summary>
         [HttpGet("diets")]
         [ProducesResponseType(typeof(IEnumerable<DietDto>), StatusCodes.Status200OK)]
-        public async Task<IActionResult> GetDiets([FromQuery] string lang = "pl")
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        public async Task<IActionResult> GetDiets([FromQuery] string lang = "pl", CancellationToken ct = default)
         {
-            var result = await _recipeService.GetDietsAsync(lang);
+            var result = await _recipeService.GetDietsAsync(lang, ct);
             return HandleServiceResult(result);
         }
     }

@@ -1,7 +1,10 @@
-﻿using Granary.Api.Services.Responses;
+﻿using Granary.Api.Extensions;
+using Granary.Api.Services.Auth;
+using Granary.Api.Services.Errors;
+using Granary.Api.Services.Responses;
 using Granary.Api.Services.Results;
+using Granary.Api.Services.Storage;
 using Microsoft.AspNetCore.Mvc;
-using System.Net;
 
 namespace Granary.Api.Controllers
 {
@@ -9,62 +12,66 @@ namespace Granary.Api.Controllers
     {
         protected GranaryBaseController() : base() { }
 
+        protected ActorContext CurrentActor => new(User.GetUserId(), User.IsInRole("Administrator"));
+
+        protected static UploadedFile? ToUploadedFile(IFormFile? file)
+            => file is null
+                ? null
+                : new UploadedFile(
+                    file.OpenReadStream(),
+                    file.ContentType ?? string.Empty,
+                    file.FileName,
+                    file.Length);
+
         #region Obsługa Wyników Serwisów (ServiceResult)
 
         protected IActionResult HandleServiceResult<T>(ServiceResult<T> serviceResult, int? customStatusCode = null)
         {
             if (serviceResult.IsSuccess)
             {
-                if (typeof(T) == typeof(FileMemoryStreamResponse))
-                {
-                    var fileData = (FileMemoryStreamResponse)(object)serviceResult.Data!;
-                    return File(fileData.MemoryStream, fileData.ContentType, fileData.FileDownloadName);
-                }
-                else if (typeof(T) == typeof(FileByteArrayResponse))
-                {
-                    var fileData = (FileByteArrayResponse)(object)serviceResult.Data!;
-                    return File(fileData.Bytes, fileData.ContentType, fileData.FileDownloadName);
-                }
-
                 return customStatusCode.HasValue
                     ? StatusCode(customStatusCode.Value, serviceResult.Data)
                     : Ok(serviceResult.Data);
             }
 
-            var errors = new Dictionary<string, string[]>() { { "Model", serviceResult.Error.Errors.ToArray() } };
-
-            var vpd = new ValidationProblemDetails(errors)
-            {
-                Detail = serviceResult.Error.Description,
-                Instance = $"{HttpContext.Request.Method} {HttpContext.Request.Path}",
-                Type = $"Error {serviceResult.Error.Code}",
-                Title = "Bad request",
-                Status = (int)HttpStatusCode.BadRequest
-            };
-            vpd.Extensions.Add("traceId", HttpContext.TraceIdentifier);
-
-            return ValidationProblem(vpd);
+            return ProblemFromError(serviceResult.Error);
         }
 
         protected IActionResult HandleServiceResult(ServiceResult serviceResult, int? customStatusCode = null)
         {
             if (serviceResult.IsSuccess)
-                return customStatusCode.HasValue ? StatusCode(customStatusCode.Value) : Ok();
-
-            var errors = new Dictionary<string, string[]>() { { "Model", serviceResult.Error.Errors.ToArray() } };
-
-            var vpd = new ValidationProblemDetails(errors)
             {
-                Detail = serviceResult.Error.Description,
-                Instance = $"{HttpContext.Request.Method} {HttpContext.Request.Path}",
-                Type = $"Error {serviceResult.Error.Code}",
-                Title = "Bad request",
-                Status = (int)HttpStatusCode.BadRequest
-            };
-            vpd.Extensions.Add("traceId", HttpContext.TraceIdentifier);
+                return customStatusCode.HasValue ? StatusCode(customStatusCode.Value) : Ok();
+            }
 
-            return ValidationProblem(vpd);
+            return ProblemFromError(serviceResult.Error);
         }
+
+        protected IActionResult HandleFileResult(ServiceResult<FileMemoryStreamResponse> serviceResult)
+        {
+            if (serviceResult.IsSuccess)
+            {
+                var fileData = serviceResult.Data;
+                return File(fileData.MemoryStream, fileData.ContentType, fileData.FileDownloadName);
+            }
+
+            return ProblemFromError(serviceResult.Error);
+        }
+
+        protected IActionResult HandleFileResult(ServiceResult<FileByteArrayResponse> serviceResult)
+        {
+            if (serviceResult.IsSuccess)
+            {
+                var fileData = serviceResult.Data;
+                return File(fileData.Bytes, fileData.ContentType, fileData.FileDownloadName);
+            }
+
+            return ProblemFromError(serviceResult.Error);
+        }
+
+        private JsonResult ProblemFromError(ServiceError error)
+            => ProblemDetailsHelper.ToJsonResult(
+                ProblemDetailsHelper.CreateFromServiceError(HttpContext, error));
 
         #endregion
     }

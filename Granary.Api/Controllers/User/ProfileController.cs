@@ -1,10 +1,12 @@
-﻿using Granary.Api.Models.Dto.Contact;
+using Granary.Api.Models.Dto.Contact;
 using Granary.Api.Models.Dto.Profile;
 using Granary.Api.Services.Interfaces;
+using Granary.Api.Services.Notifications;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
-namespace Granary.Api.Controllers.Mobile
+namespace Granary.Api.Controllers.User
 {
     /// <summary>
     /// Zarządzanie profilem użytkownika, preferencjami, powiadomieniami i zaproszeniami do spiżarni.
@@ -16,12 +18,14 @@ namespace Granary.Api.Controllers.Mobile
     public class ProfileController : GranaryBaseController
     {
         private readonly IProfileService _profileService;
-        private readonly IEmailService _emailService;
+        private readonly INotificationService _notificationService;
 
-        public ProfileController(IProfileService profileService, IEmailService emailService)
+        public ProfileController(
+            IProfileService profileService,
+            INotificationService notificationService)
         {
             _profileService = profileService;
-            _emailService = emailService;
+            _notificationService = notificationService;
         }
 
         /// <summary>
@@ -30,10 +34,11 @@ namespace Granary.Api.Controllers.Mobile
         /// <returns>Dane profilu (nazwa, email, avatar, motyw, język, preferencje).</returns>
         [HttpGet("me")]
         [ProducesResponseType(typeof(UserProfileDto), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        public async Task<IActionResult> GetMyProfile()
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> GetMyProfile(CancellationToken ct)
         {
-            var result = await _profileService.GetProfileAsync();
+            var result = await _profileService.GetProfileAsync(CurrentActor.UserId, ct);
             return HandleServiceResult(result);
         }
 
@@ -41,13 +46,15 @@ namespace Granary.Api.Controllers.Mobile
         /// Aktualizuje preferencję trybu ciemnego (Dark Mode).
         /// </summary>
         /// <param name="dto">Flaga określająca czy włączyć tryb ciemny.</param>
+        /// <param name="ct">Token anulowania żądania.</param>
         [HttpPatch("dark-mode")]
-        [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        public async Task<IActionResult> UpdateDarkMode([FromBody] UpdateDarkModeDto dto)
+        [ProducesResponseType(typeof(bool), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> UpdateDarkMode([FromBody] UpdateDarkModeDto dto, CancellationToken ct)
         {
-            var result = await _profileService.UpdateDarkModeAsync(dto.DarkMode);
+            var result = await _profileService.UpdateDarkModeAsync(CurrentActor.UserId, dto.DarkMode, ct);
             return HandleServiceResult(result);
         }
 
@@ -55,13 +62,15 @@ namespace Granary.Api.Controllers.Mobile
         /// Zmienia preferowany język interfejsu użytkownika.
         /// </summary>
         /// <param name="dto">Kod języka (np. "pl", "en").</param>
+        /// <param name="ct">Token anulowania żądania.</param>
         [HttpPatch("language")]
-        [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        public async Task<IActionResult> UpdateLanguage([FromBody] UpdateLanguageDto dto)
+        [ProducesResponseType(typeof(bool), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> UpdateLanguage([FromBody] UpdateLanguageDto dto, CancellationToken ct)
         {
-            var result = await _profileService.UpdateLanguageAsync(dto.Language);
+            var result = await _profileService.UpdateLanguageAsync(CurrentActor.UserId, dto.Language, ct);
             return HandleServiceResult(result);
         }
 
@@ -69,13 +78,15 @@ namespace Granary.Api.Controllers.Mobile
         /// Aktualizuje preferencję dietetyczną użytkownika.
         /// </summary>
         /// <param name="dto">Wybrana dieta (np. Standard, Wegetariańska, Wegańska itp.).</param>
+        /// <param name="ct">Token anulowania żądania.</param>
         [HttpPatch("dietary-preference")]
-        [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        public async Task<IActionResult> UpdateDietaryPreference([FromBody] UpdateDietaryPreferenceDto dto)
+        [ProducesResponseType(typeof(bool), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> UpdateDietaryPreference([FromBody] UpdateDietaryPreferenceDto dto, CancellationToken ct)
         {
-            var result = await _profileService.UpdateDietaryPreferenceAsync(dto.DietId);
+            var result = await _profileService.UpdateDietaryPreferenceAsync(CurrentActor.UserId, dto.DietId, ct);
             return HandleServiceResult(result);
         }
 
@@ -83,15 +94,25 @@ namespace Granary.Api.Controllers.Mobile
         /// Aktualizuje podstawowe dane profilu (nazwa użytkownika i/lub zdjęcie profilowe).
         /// </summary>
         /// <param name="dto">Formularz ze zaktualizowaną nazwą oraz opcjonalnym plikiem awatara.</param>
+        /// <param name="ct">Token anulowania żądania.</param>
         /// <returns>Zaktualizowany URL awatara i nazwa użytkownika.</returns>
         [HttpPut("update-profile")]
         [Consumes("multipart/form-data")]
         [ProducesResponseType(typeof(UpdateProfileResponseDto), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        public async Task<IActionResult> UpdateProfile([FromForm] UpdateProfileDto dto)
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
+        public async Task<IActionResult> UpdateProfile([FromForm] UpdateProfileDto dto, CancellationToken ct)
         {
-            var result = await _profileService.UpdateProfileAsync(dto);
+            var dietPatch = dto.DietId.HasValue || (Request.HasFormContentType && Request.Form.ContainsKey(nameof(UpdateProfileDto.DietId)))
+                ? OptionalDietPatch.Set(dto.DietId)
+                : OptionalDietPatch.Unchanged;
+            await using var avatar = ToUploadedFile(dto.Avatar);
+            var result = await _profileService.UpdateProfileAsync(
+                CurrentActor.UserId,
+                new UpdateProfileCommand(dto.Username, dietPatch, avatar),
+                ct);
             return HandleServiceResult(result);
         }
 
@@ -102,13 +123,19 @@ namespace Granary.Api.Controllers.Mobile
         /// Generuje bezpieczny link prowadzący do aplikacji frontendowej umożliwiający dołączenie do spiżarni.
         /// </remarks>
         /// <param name="dto">Adres e-mail zapraszanej osoby oraz nazwa spiżarni.</param>
+        /// <param name="ct">Token anulowania żądania.</param>
+        [EnableRateLimiting("OutboundEmailPolicy")]
         [HttpPost("invite-member")]
-        [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        public async Task<IActionResult> InviteMember([FromBody] SendInvitationRequestDto dto)
+        [ProducesResponseType(typeof(bool), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
+        public async Task<IActionResult> InviteMember([FromBody] SendInvitationRequestDto dto, CancellationToken ct)
         {
-            var result = await _profileService.SendInvitationAsync(dto);
+            var result = await _profileService.SendInvitationAsync(CurrentActor.UserId, dto, ct);
             return HandleServiceResult(result);
         }
 
@@ -116,13 +143,19 @@ namespace Granary.Api.Controllers.Mobile
         /// Wysyła wiadomość z formularza kontaktowego do administratora serwisu.
         /// </summary>
         /// <param name="dto">Treść zgłoszenia, temat oraz dane kontaktowe.</param>
+        /// <param name="ct">Token anulowania żądania.</param>
+        [EnableRateLimiting("OutboundEmailPolicy")]
         [HttpPost("contact")]
         [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        public async Task<IActionResult> SendContactMessage([FromBody] ContactMessageDto dto)
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
+        public async Task<IActionResult> SendContactMessage([FromBody] ContactMessageDto dto, CancellationToken ct)
         {
-            var result = await _emailService.SendContactMessageToAdminAsync(dto);
+            var result = await _profileService.SendContactMessageAsync(CurrentActor.UserId, dto, ct);
             return HandleServiceResult(result);
         }
 
@@ -130,13 +163,15 @@ namespace Granary.Api.Controllers.Mobile
         /// Włącza lub wyłącza codzienne powiadomienia o kończącej się dacie ważności produktów.
         /// </summary>
         /// <param name="dto">Flaga określająca stan powiadomień.</param>
+        /// <param name="ct">Token anulowania żądania.</param>
         [HttpPatch("notifications-settings")]
-        [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        public async Task<IActionResult> UpdateExpiryNotifications([FromBody] UpdateExpiryNotificationsDto dto)
+        [ProducesResponseType(typeof(bool), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> UpdateExpiryNotifications([FromBody] UpdateExpiryNotificationsDto dto, CancellationToken ct)
         {
-            var result = await _profileService.UpdateExpiryNotificationsAsync(dto.ExpiryNotifications);
+            var result = await _notificationService.UpdateExpiryNotificationsAsync(CurrentActor.UserId, dto.ExpiryNotifications, ct);
             return HandleServiceResult(result);
         }
 
@@ -144,12 +179,13 @@ namespace Granary.Api.Controllers.Mobile
         /// Pobiera listę powiadomień systemowych użytkownika.
         /// </summary>
         /// <param name="onlyUnread">Jeśli true, zwraca wyłącznie nieodczytane powiadomienia.</param>
+        /// <param name="ct">Token anulowania żądania.</param>
         [HttpGet("notifications")]
         [ProducesResponseType(typeof(List<NotificationDto>), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        public async Task<IActionResult> GetNotifications([FromQuery] bool onlyUnread = true)
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        public async Task<IActionResult> GetNotifications([FromQuery] bool onlyUnread = true, CancellationToken ct = default)
         {
-            var result = await _profileService.GetNotificationsAsync(onlyUnread);
+            var result = await _notificationService.GetUserNotificationsAsync(CurrentActor.UserId, onlyUnread, ct);
             return HandleServiceResult(result);
         }
 
@@ -157,14 +193,14 @@ namespace Granary.Api.Controllers.Mobile
         /// Oznacza wybrane powiadomienie jako odczytane.
         /// </summary>
         /// <param name="id">Identyfikator powiadomienia.</param>
+        /// <param name="ct">Token anulowania żądania.</param>
         [HttpPatch("notifications/{id:guid}/read")]
-        [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        [ProducesResponseType(StatusCodes.Status404NotFound)]
-        public async Task<IActionResult> MarkNotificationAsRead([FromRoute] Guid id)
+        [ProducesResponseType(typeof(bool), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> MarkNotificationAsRead([FromRoute] Guid id, CancellationToken ct)
         {
-            var result = await _profileService.MarkNotificationAsReadAsync(id);
+            var result = await _notificationService.MarkNotificationAsReadAsync(CurrentActor.UserId, id, ct);
             return HandleServiceResult(result);
         }
 
@@ -172,12 +208,12 @@ namespace Granary.Api.Controllers.Mobile
         /// Pobiera publiczny klucz VAPID wymagany do subskrypcji WebPush w przeglądarce.
         /// </summary>
         [HttpGet("push-public-key")]
-        [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status404NotFound)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(PushPublicKeyDto), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         public async Task<IActionResult> GetPushPublicKey()
         {
-            var result = await _profileService.GetPushPublicKeyAsync();
+            var result = await _notificationService.GetPushPublicKeyAsync();
             return HandleServiceResult(result);
         }
 
@@ -185,13 +221,14 @@ namespace Granary.Api.Controllers.Mobile
         /// Zapisuje lub aktualizuje subskrypcję WebPush dla bieżącego urządzenia.
         /// </summary>
         /// <param name="dto">Dane subskrypcji WebPush (endpoint, klucze P256dh i Auth).</param>
+        /// <param name="ct">Token anulowania żądania.</param>
         [HttpPost("push-subscription")]
-        [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        public async Task<IActionResult> SavePushSubscription([FromBody] PushSubscriptionDto dto)
+        [ProducesResponseType(typeof(bool), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        public async Task<IActionResult> SavePushSubscription([FromBody] PushSubscriptionDto dto, CancellationToken ct)
         {
-            var result = await _profileService.SavePushSubscriptionAsync(dto);
+            var result = await _notificationService.SavePushSubscriptionAsync(CurrentActor.UserId, dto, ct);
             return HandleServiceResult(result);
         }
     }

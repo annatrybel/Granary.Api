@@ -1,14 +1,12 @@
 ﻿using Granary.Api.Models.Dto;
 using Granary.Api.Services.Interfaces;
 using Granary.Api.Services.Results;
-using Granary.Api.Services.Errors; 
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using System.Security.Claims;
 using Microsoft.AspNetCore.Identity;
 using Granary.Api.Models.Dto.Users;
 
-namespace Granary.Api.Controllers.Admin
+namespace Granary.Api.Controllers.AdminPanel
 {
     [ApiController]
     [Authorize(Roles = "Administrator")]
@@ -28,8 +26,9 @@ namespace Granary.Api.Controllers.Admin
         /// </summary>
         [HttpGet("roles")]
         [ProducesResponseType(typeof(List<IdentityRole>), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        [ProducesResponseType(StatusCodes.Status403Forbidden)] 
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
         public async Task<IActionResult> GetAllRoles()
         {
             var result = await _userManagementService.GetAllRolesAsync();
@@ -39,10 +38,12 @@ namespace Granary.Api.Controllers.Admin
         /// <summary>
         /// Pobiera listę użytkowników w formacie tabelarycznym (Server-side rendering).
         /// </summary>
-        /// <param name="request">Parametry tabeli (wyszukiwanie, sortowanie, stronicowanie).</param>        
+        /// <param name="query">Parametry tabeli (wyszukiwanie, sortowanie, stronicowanie).</param>
         [HttpGet("get-all-users")]
         [ProducesResponseType(typeof(PagedResult<UserDto>), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
         public async Task<IActionResult> GetAllUsers([FromQuery] PagedQueryDto query)
         {
             var serviceResponse = await _userManagementService.GetAllUsersAsync(query);
@@ -59,11 +60,16 @@ namespace Granary.Api.Controllers.Admin
         /// </remarks>
         [HttpPost("create-user")]
         [ProducesResponseType(typeof(UserDto), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)] 
-        [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
         public async Task<IActionResult> CreateUser([FromBody] UserDto userDto)
         {
-            var result = await _userManagementService.CreateUser(userDto, User);
+            var result = await _userManagementService.CreateUser(userDto, CurrentActor);
             return HandleServiceResult(result);
         }
 
@@ -72,8 +78,12 @@ namespace Granary.Api.Controllers.Admin
         /// </summary>
         [HttpPost("update-user")]
         [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
         public async Task<IActionResult> UpdateUser([FromBody] UserDto user)
         {
             var result = await _userManagementService.UpdateUser(user);
@@ -88,24 +98,19 @@ namespace Granary.Api.Controllers.Admin
         /// </remarks>
         [HttpPost("lock-user/{userId}")]
         [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)] 
-        [ProducesResponseType(StatusCodes.Status403Forbidden)]
-        public async Task<IActionResult> LockUser([FromRoute] string userId)
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+        public async Task<IActionResult> LockUser([FromRoute] string? userId)
         {
-            if (string.IsNullOrEmpty(userId))
+            if (ValidateUserId(userId) is { } invalidResult)
             {
-                var error = CommonErrors.BadRequest("Nieprawidłowy identyfikator użytkownika");
-                return BadRequest(ServiceResult.Failure(error.Description));
+                return invalidResult;
             }
 
-            string? currentUserId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-            if (currentUserId != null && userId == currentUserId)
-            {
-                // Jawnie zwracamy specyficzny błąd
-                return BadRequest(ServiceResult.Failure("Nie można zablokować własnego konta"));
-            }
-
-            var result = await _userManagementService.LockUser(userId);
+            var result = await _userManagementService.LockUser(userId!, CurrentActor);
             return HandleServiceResult(result);
         }
 
@@ -114,15 +119,19 @@ namespace Granary.Api.Controllers.Admin
         /// </summary>
         [HttpPost("unlock-user/{userId}")]
         [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status403Forbidden)]
-        public async Task<IActionResult> UnlockUser([FromRoute] string userId)
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+        public async Task<IActionResult> UnlockUser([FromRoute] string? userId)
         {
-            if (string.IsNullOrEmpty(userId))
+            if (ValidateUserId(userId) is { } invalidResult)
             {
-                return BadRequest(ServiceResult.Failure("Nieprawidłowy identyfikator użytkownika"));
+                return invalidResult;
             }
 
-            var result = await _userManagementService.UnlockUser(userId);
+            var result = await _userManagementService.UnlockUser(userId!);
             return HandleServiceResult(result);
         }
 
@@ -131,16 +140,19 @@ namespace Granary.Api.Controllers.Admin
         /// </summary>
         [HttpGet("get-user-by-id")]
         [ProducesResponseType(typeof(UserDto), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status404NotFound)]
-        [ProducesResponseType(StatusCodes.Status403Forbidden)]
-        public async Task<IActionResult> GetUserById([FromQuery] string userId) 
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+        public async Task<IActionResult> GetUserById([FromQuery] string? userId = null)
         {
-            if (string.IsNullOrEmpty(userId))
+            if (ValidateUserId(userId, "Nieprawidłowy parametr: ID użytkownika nie może być puste.") is { } invalidResult)
             {
-                return BadRequest(ServiceResult.Failure("Nieprawidłowy parametr: ID użytkownika nie może być puste."));
+                return invalidResult;
             }
 
-            var result = await _userManagementService.GetUserById(userId);
+            var result = await _userManagementService.GetUserById(userId!);
             return HandleServiceResult(result);
         }
 
@@ -149,17 +161,29 @@ namespace Granary.Api.Controllers.Admin
         /// </summary>
         [HttpPost("resend-setup-link/{userId}")]
         [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status403Forbidden)]
-        public async Task<IActionResult> ResendSetupLink([FromRoute] string userId)
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
+        public async Task<IActionResult> ResendSetupLink([FromRoute] string? userId)
         {
-            if (string.IsNullOrEmpty(userId))
+            if (ValidateUserId(userId) is { } invalidResult)
             {
-                return BadRequest(ServiceResult.Failure("Nieprawidłowy identyfikator użytkownika"));
+                return invalidResult;
             }
 
-            var result = await _userManagementService.ResendSetupLinkAsync(userId);
+            var result = await _userManagementService.ResendSetupLinkAsync(userId!);
             return HandleServiceResult(result);
+        }
+
+        private IActionResult? ValidateUserId(string? userId, string message = "Nieprawidłowy identyfikator użytkownika")
+        {
+            return string.IsNullOrWhiteSpace(userId)
+                ? HandleServiceResult(ServiceResult.Validation("UserMgmt.UserIdRequired", message))
+                : null;
         }
     }
 }
