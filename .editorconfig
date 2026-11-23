@@ -1,0 +1,23 @@
+root = true
+
+[*.cs]
+# Result<T>.Success / Failure static factories are idiomatic on generic result types.
+dotnet_diagnostic.CA1000.severity = none
+
+# Structured ILogger extension methods are preferred over [LoggerMessage] boilerplate outside hot paths.
+dotnet_diagnostic.CA1848.severity = none
+dotnet_diagnostic.CA1873.severity = none
+
+[**/Migrations/*.cs]
+generated_code = true
+
+[Granary.Api.IntegrationTests/*.cs]
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA1711.severity = none
+dotnet_diagnostic.CA1861.severity = none
+
+[Granary.Api.IntegrationTests/**/*.cs]
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA1711.severity = none
+dotnet_diagnostic.CA1861.severity = none
+resharper_class_never_instantiated_global_highlighting = none

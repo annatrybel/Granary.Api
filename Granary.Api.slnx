@@ -2,5 +2,6 @@
   <Project Path="docker-compose.dcproj">
     <Build />
   </Project>
+  <Project Path="Granary.Api.IntegrationTests/Granary.Api.IntegrationTests.csproj" />
   <Project Path="Granary.Api/Granary.Api.csproj" />
 </Solution>
