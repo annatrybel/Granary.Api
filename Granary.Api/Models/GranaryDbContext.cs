@@ -1,5 +1,4 @@
 ﻿using Granary.Api.Models.DatabaseModels;
-using Granary.Api.Models.Dto.Users;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -34,101 +33,98 @@ namespace Granary.Api.Models
         public DbSet<RecipeDiet> RecipeDiets { get; set; } = null!;
         public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
-        protected override void OnModelCreating(ModelBuilder modelBuilder)
+        protected override void OnModelCreating(ModelBuilder builder)
         {
-            base.OnModelCreating(modelBuilder);
+            base.OnModelCreating(builder);
 
-            modelBuilder.HasPostgresExtension("pg_trgm");
-
-            modelBuilder.Entity<UserDto>().HasNoKey().ToView("UserWithRoles");
+            builder.HasPostgresExtension("pg_trgm");
 
             // Indeksy trigramowe przyspieszają wyszukiwanie "zawiera" (ILIKE '%tekst%'),
             // którego zwykły indeks B-tree nie obsługuje.
-            modelBuilder.Entity<Product>()
+            builder.Entity<Product>()
                 .HasIndex(p => p.Name)
                 .HasDatabaseName("IX_Products_Name_trgm")
                 .HasMethod("gin")
                 .HasOperators("gin_trgm_ops");
-            modelBuilder.Entity<ProductTranslation>()
+            builder.Entity<ProductTranslation>()
                 .HasIndex(pt => pt.Name)
                 .HasDatabaseName("IX_ProductTranslations_Name_trgm")
                 .HasMethod("gin")
                 .HasOperators("gin_trgm_ops");
-            modelBuilder.Entity<Recipe>()
+            builder.Entity<Recipe>()
                 .HasIndex(r => r.Title)
                 .HasDatabaseName("IX_Recipes_Title_trgm")
                 .HasMethod("gin")
                 .HasOperators("gin_trgm_ops");
-            modelBuilder.Entity<RecipeTranslation>()
+            builder.Entity<RecipeTranslation>()
                 .HasIndex(rt => rt.Title)
                 .HasDatabaseName("IX_RecipeTranslations_Title_trgm")
                 .HasMethod("gin")
                 .HasOperators("gin_trgm_ops");
 
-            
-            modelBuilder.Entity<PantryItem>()
+            builder.Entity<PantryItem>()
                 .HasIndex(p => new { p.UserId, p.ExpirationDate });
-            modelBuilder.Entity<PantryItem>()
+            builder.Entity<PantryItem>()
                 .Property(p => p.StorageLocation)
                 .HasConversion<string>();
 
-            modelBuilder.Entity<PantryItem>()
+            builder.Entity<PantryItem>()
                 .Property(p => p.Status)
                 .HasConversion<string>();
 
-            modelBuilder.Entity<UserRecipeInteraction>()
+            builder.Entity<UserRecipeInteraction>()
                 .HasKey(x => new { x.UserId, x.RecipeId });
 
-            modelBuilder.Entity<UserRecipeInteraction>()
+            builder.Entity<UserRecipeInteraction>()
                 .HasOne(x => x.Recipe)
                 .WithMany()
                 .HasForeignKey(x => x.RecipeId)
                 .OnDelete(DeleteBehavior.Cascade);
 
             // Unikalność kodu języka (np. tylko jedno "pl")
-            modelBuilder.Entity<Language>()
+            builder.Entity<Language>()
                 .HasIndex(l => l.Code)
                 .IsUnique();
 
             // Klucz tłumaczenia + Język muszą być unikalne
-            modelBuilder.Entity<UiTranslation>()
+            builder.Entity<UiTranslation>()
                 .HasIndex(t => new { t.Key, t.LanguageId })
                 .IsUnique();
 
             // Unikalność tłumaczenia produktu dla konkretnego języka
-            modelBuilder.Entity<ProductTranslation>()
+            builder.Entity<ProductTranslation>()
                 .HasIndex(pt => new { pt.ProductId, pt.LanguageId })
                 .IsUnique();
 
             // Unikalność tłumaczenia przepisu dla konkretnego języka
-            modelBuilder.Entity<RecipeTranslation>()
+            builder.Entity<RecipeTranslation>()
                 .HasIndex(rt => new { rt.RecipeId, rt.LanguageId })
                 .IsUnique();
 
-            modelBuilder.Entity<CategoryTranslation>()
+            builder.Entity<CategoryTranslation>()
                 .HasIndex(ct => new { ct.CategoryId, ct.LanguageId })
                 .IsUnique();
 
-            modelBuilder.Entity<PantryItem>()
+            builder.Entity<PantryItem>()
                 .HasIndex(p => new { p.UserId, p.ResolvedAt });
 
-            modelBuilder.Entity<RecipeDiet>()
-       .HasKey(rd => new { rd.RecipeId, rd.DietId });
+            builder.Entity<RecipeDiet>()
+                .HasKey(rd => new { rd.RecipeId, rd.DietId });
 
-            modelBuilder.Entity<RecipeDiet>()
+            builder.Entity<RecipeDiet>()
                 .HasOne(rd => rd.Recipe)
                 .WithMany(r => r.RecipeDiets)
                 .HasForeignKey(rd => rd.RecipeId);
 
-            modelBuilder.Entity<RecipeDiet>()
+            builder.Entity<RecipeDiet>()
                 .HasOne(rd => rd.Diet)
                 .WithMany(d => d.RecipeDiets)
                 .HasForeignKey(rd => rd.DietId);
 
-            modelBuilder.Entity<DietTranslation>()
+            builder.Entity<DietTranslation>()
                 .HasKey(dt => new { dt.DietId, dt.LanguageId });
 
-            modelBuilder.Entity<RefreshToken>(b =>
+            builder.Entity<RefreshToken>(b =>
             {
                 b.HasKey(r => r.Id);
                 b.HasIndex(r => r.Token).IsUnique();

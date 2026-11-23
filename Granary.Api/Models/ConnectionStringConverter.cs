@@ -9,7 +9,7 @@
                 return string.Empty;
             }
 
-            if (!databaseUrl.StartsWith("postgresql://"))
+            if (!databaseUrl.StartsWith("postgresql://", StringComparison.OrdinalIgnoreCase))
             {
                 return databaseUrl;
             }

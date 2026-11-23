@@ -1,4 +1,4 @@
-﻿using Granary.Api.Models.DatabaseModels;
+using Granary.Api.Models.DatabaseModels;
 using Microsoft.AspNetCore.Identity;
 
 namespace Granary.Api.Seeders
@@ -8,17 +8,20 @@ namespace Granary.Api.Seeders
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly RoleManager<IdentityRole<Guid>> _roleManager;
         private readonly IConfiguration _configuration;
+        private readonly IHostEnvironment _environment;
         private readonly ILogger<AdminSeeder> _logger;
 
         public AdminSeeder(
             UserManager<ApplicationUser> userManager,
             RoleManager<IdentityRole<Guid>> roleManager,
             IConfiguration configuration,
+            IHostEnvironment environment,
             ILogger<AdminSeeder> logger)
         {
             _userManager = userManager;
             _roleManager = roleManager;
             _configuration = configuration;
+            _environment = environment;
             _logger = logger;
         }
 
@@ -37,17 +40,34 @@ namespace Granary.Api.Seeders
                 return;
             }
 
-            var adminEmail = _configuration["ADMIN_EMAIL"]
-                          ?? _configuration["AdminCredentials:Email"]
-                          ?? "admin@granary.local";
+            var configuredEmail = FirstNonWhiteSpace(
+                _configuration["ADMIN_EMAIL"],
+                _configuration["AdminCredentials:Email"]);
 
-            var adminUsername = _configuration["ADMIN_USERNAME"]
-                             ?? _configuration["AdminCredentials:Username"]
-                             ?? "admin";
+            var configuredPassword = FirstNonWhiteSpace(
+                _configuration["ADMIN_PASSWORD"],
+                _configuration["AdminCredentials:Password"]);
 
-            var adminPassword = _configuration["ADMIN_PASSWORD"]
-                             ?? _configuration["AdminCredentials:Password"]
-                             ?? "Admin123!";
+            var configuredUsername = FirstNonWhiteSpace(
+                _configuration["ADMIN_USERNAME"],
+                _configuration["AdminCredentials:Username"]);
+
+            if (configuredEmail is null || configuredPassword is null)
+            {
+                if (!_environment.IsDevelopment())
+                {
+                    _logger.LogWarning(
+                        "Pominięto automatyczne tworzenie konta administratora poza środowiskiem Development: brak konfiguracji ADMIN_EMAIL / ADMIN_PASSWORD.");
+                    return;
+                }
+
+                configuredEmail ??= "admin@granary.local";
+                configuredPassword ??= "Admin123!";
+            }
+
+            var adminEmail = configuredEmail;
+            var adminPassword = configuredPassword;
+            var adminUsername = configuredUsername ?? "admin";
 
             var existingUser = await _userManager.FindByEmailAsync(adminEmail);
             if (existingUser == null)
@@ -82,6 +102,19 @@ namespace Granary.Api.Seeders
                     _logger.LogInformation("Istniejący użytkownik ({Email}) otrzymał uprawnienia Administratora.", adminEmail);
                 }
             }
+        }
+
+        private static string? FirstNonWhiteSpace(params string?[] values)
+        {
+            foreach (var value in values)
+            {
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    return value.Trim();
+                }
+            }
+
+            return null;
         }
     }
 }

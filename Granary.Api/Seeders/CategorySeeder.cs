@@ -7,6 +7,11 @@ namespace Granary.Api.Seeders
 {
     public class CategorySeeder
     {
+        private static readonly JsonSerializerOptions CaseInsensitiveJsonOptions = new()
+        {
+            PropertyNameCaseInsensitive = true
+        };
+
         private readonly GranaryDbContext _context;
         private readonly ILogger<CategorySeeder> _logger;
 
@@ -32,10 +37,9 @@ namespace Granary.Api.Seeders
             }
 
             var jsonContent = await File.ReadAllTextAsync(jsonPath);
-            var categories = JsonSerializer.Deserialize<List<Category>>(jsonContent,
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            var categories = JsonSerializer.Deserialize<List<Category>>(jsonContent, CaseInsensitiveJsonOptions);
 
-            if (categories != null && categories.Any())
+            if (categories is { Count: > 0 })
             {
                 await _context.Categories.AddRangeAsync(categories);
                 await _context.SaveChangesAsync();

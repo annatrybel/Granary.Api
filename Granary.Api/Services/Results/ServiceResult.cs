@@ -1,12 +1,10 @@
-﻿using System.Net;
-using System.Runtime.CompilerServices;
-using Granary.Api.Services.Errors;
+﻿using Granary.Api.Services.Errors;
 
 namespace Granary.Api.Services.Results
 {
     public class ServiceResult
     {
-        private ServiceResult(bool isSuccess, ServiceError error, HttpStatusCode? statusCode = null)
+        private ServiceResult(bool isSuccess, ServiceError error)
         {
             if (isSuccess && error != ServiceError.None || !isSuccess && error == ServiceError.None)
             {
@@ -15,14 +13,12 @@ namespace Granary.Api.Services.Results
 
             IsSuccess = isSuccess;
             Error = error;
-            StatusCode = statusCode;
         }
 
         public bool IsSuccess { get; }
 
         public bool IsFailure => !IsSuccess;
 
-        public HttpStatusCode? StatusCode { get; private set; }
         public ServiceError Error { get; }
 
         public static ServiceResult Success()
@@ -30,16 +26,14 @@ namespace Granary.Api.Services.Results
 
         public static ServiceResult Failure(ServiceError error)
             => new(false, error);
-        public static ServiceResult Failure(string error, [CallerMemberName] string caller = "Generic")
-            => new(false, new ServiceError(caller, error));
 
-        public static ServiceResult NotFound(ServiceError error)
-            => new(false, error);
+        public static ServiceResult Validation(string code, string description)
+            => new(false, ServiceError.Validation(code, description));
     }
 
     public class ServiceResult<T>
     {
-        private ServiceResult(T data, bool isSuccess, ServiceError error, HttpStatusCode? statusCode = null)
+        private ServiceResult(T data, bool isSuccess, ServiceError error)
         {
             if (isSuccess && error != ServiceError.None || !isSuccess && error == ServiceError.None)
             {
@@ -49,7 +43,6 @@ namespace Granary.Api.Services.Results
             IsSuccess = isSuccess;
             Error = error;
             Data = data;
-            StatusCode = statusCode;
         }
 
         public T Data { get; }
@@ -58,20 +51,19 @@ namespace Granary.Api.Services.Results
 
         public bool IsFailure => !IsSuccess;
 
-        public HttpStatusCode? StatusCode { get; private set; }
-
         public ServiceError Error { get; }
 
         public static ServiceResult<T> Success(T data)
             => new(data, true, ServiceError.None);
 
         public static ServiceResult<T> Failure(ServiceError error)
-            => new(default, false, error);
-        public static ServiceResult<T> Failure(string error, [CallerMemberName] string caller = "Generic")
-            => new(default, false, new ServiceError(caller, error));
+            => new(default!, false, error);
 
-        public static ServiceResult<T> AppFailure(ServiceError error)
-            => new(default, false, error, HttpStatusCode.InternalServerError);
+        public static ServiceResult<T> Validation(string code, string description)
+            => new(default!, false, ServiceError.Validation(code, description));
+
+        public static ServiceResult<T> NotFound(string code, string description)
+            => new(default!, false, ServiceError.NotFound(code, description));
     }
 
 }

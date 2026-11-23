@@ -27,8 +27,8 @@ namespace Granary.Api.Controllers.AdminPanel
         /// <returns>Lista kategorii wraz z adresami grafik.</returns>
         [HttpGet]
         [ProducesResponseType(typeof(IEnumerable<CategoryDto>), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
         public async Task<IActionResult> GetAll()
         {
             return HandleServiceResult(await _categoryService.GetAllForAdminAsync());
@@ -47,12 +47,13 @@ namespace Granary.Api.Controllers.AdminPanel
         [HttpPut("{id:guid}")]
         [Consumes("application/json")]
         [ProducesResponseType(typeof(CategoryDto), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
         public async Task<IActionResult> UpdateJson(Guid id, [FromBody] UpdateCategoryJsonDto dto)
         {
-            return HandleServiceResult(await _categoryService.UpdateAsync(id, dto));
+            return HandleServiceResult(await _categoryService.UpdateAsync(id, dto, null, HttpContext.RequestAborted));
         }
 
         /// <summary>
@@ -65,12 +66,21 @@ namespace Granary.Api.Controllers.AdminPanel
         [Consumes("multipart/form-data")]
         [ApiExplorerSettings(IgnoreApi = true)]
         [ProducesResponseType(typeof(CategoryDto), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
         public async Task<IActionResult> UpdateForm(Guid id, [FromForm] UpdateCategoryDto dto)
         {
-            return HandleServiceResult(await _categoryService.UpdateAsync(id, dto));
+            var jsonDto = new UpdateCategoryJsonDto(
+                dto.Name ?? string.Empty,
+                dto.DisplayOrder,
+                dto.ImageUrl,
+                dto.IsPantryStaple);
+
+            await using var imageFile = ToUploadedFile(dto.ImageFile);
+            return HandleServiceResult(await _categoryService.UpdateAsync(id, jsonDto, imageFile, HttpContext.RequestAborted));
         }
     }
 }

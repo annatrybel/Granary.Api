@@ -5,7 +5,7 @@ namespace Granary.Api.Models.DatabaseModels
     public class ApplicationUser : IdentityUser<Guid>
     {
         public string? AvatarUrl { get; set; }
-        public bool DarkMode { get; set; } = false;
+        public bool DarkMode { get; set; }
         public string Language { get; set; } = "pl";
         public bool ExpiryNotifications { get; set; } = true;
         public Guid? DietId { get; set; }

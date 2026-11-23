@@ -26,9 +26,11 @@ namespace Granary.Api.Controllers.AdminPanel
         /// </summary>
         [HttpGet]
         [ProducesResponseType(typeof(AdminCatalogProductsPageDto), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
         public async Task<IActionResult> GetAll([FromQuery] AdminCatalogProductsQueryDto query, [FromQuery] string lang = "pl")
         {
-            var result = await _catalogService.SearchForAdminAsync(query, lang);
+            var result = await _catalogService.SearchForAdminAsync(query, lang, HttpContext.RequestAborted);
             return HandleServiceResult(result);
         }
 
@@ -36,13 +38,14 @@ namespace Granary.Api.Controllers.AdminPanel
         /// Dodaje oficjalny, globalny produkt systemowy do bazy.
         /// </summary>
         [HttpPost]
-        [ProducesResponseType(typeof(CatalogProductDto), StatusCodes.Status201Created)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(CatalogProductDto), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
         public async Task<IActionResult> CreateGlobal([FromBody] CreateOrUpdateCatalogProductDto dto)
         {
-            var result = await _catalogService.CreateAsync(dto, currentUserId: null);
+            var result = await _catalogService.CreateAsync(dto, CurrentActor, HttpContext.RequestAborted);
             return HandleServiceResult(result);
         }
 
@@ -51,13 +54,13 @@ namespace Granary.Api.Controllers.AdminPanel
         /// </summary>
         [HttpPut("{id:guid}")]
         [ProducesResponseType(typeof(CatalogProductDto), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status404NotFound)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
         public async Task<IActionResult> UpdateGlobal(Guid id, [FromBody] CreateOrUpdateCatalogProductDto dto)
         {
-            var result = await _catalogService.UpdateAsync(id, dto, currentUserId: null, isAdmin: true);
+            var result = await _catalogService.UpdateAsync(id, dto, CurrentActor, HttpContext.RequestAborted);
             return HandleServiceResult(result);
         }
 
@@ -65,14 +68,14 @@ namespace Granary.Api.Controllers.AdminPanel
         /// Usuwa dowolny produkt z katalogu systemowego (jeśli nie posiada aktywnych powiązań).
         /// </summary>
         [HttpDelete("{id:guid}")]
-        [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status404NotFound)]
-        [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-        [ProducesResponseType(StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(bool), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
         public async Task<IActionResult> DeleteGlobal(Guid id)
         {
-            var result = await _catalogService.DeleteAsync(id, currentUserId: null, isAdmin: true);
+            var result = await _catalogService.DeleteAsync(id, CurrentActor, HttpContext.RequestAborted);
             return HandleServiceResult(result);
         }
     }

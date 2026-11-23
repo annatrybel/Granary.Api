@@ -9,9 +9,9 @@ public static class SqlPatternExtensions
     public static string ToContainsPattern(this string value)
     {
         var escaped = value
-            .Replace("\\", "\\\\")
-            .Replace("%", "\\%")
-            .Replace("_", "\\_");
+            .Replace(@"\", @"\\")
+            .Replace("%", @"\%")
+            .Replace("_", @"\_");
 
         return $"%{escaped}%";
     }

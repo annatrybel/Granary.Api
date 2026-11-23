@@ -1,7 +1,7 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using Granary.Api.Models.Enums;
 
-namespace Granary.Api.Models.Dto
+namespace Granary.Api.Models.Dto.Pantry
 {
     public class PantryItemDto
     {

@@ -1,4 +1,5 @@
 ﻿using System.Text.Json;
+using System.Text.Json.Serialization;
 using Granary.Api.Models;
 using Granary.Api.Models.DatabaseModels;
 using Microsoft.EntityFrameworkCore;
@@ -7,6 +8,11 @@ namespace Granary.Api.Seeders
 {
     public class ProductSeeder
     {
+        private static readonly JsonSerializerOptions CaseInsensitiveJsonOptions = new()
+        {
+            PropertyNameCaseInsensitive = true
+        };
+
         private readonly GranaryDbContext _context;
         private readonly ILogger<ProductSeeder> _logger;
 
@@ -19,7 +25,7 @@ namespace Granary.Api.Seeders
         public async Task SeedAsync()
         {
             var categories = await _context.Categories.ToListAsync();
-            if (!categories.Any())
+            if (categories.Count == 0)
             {
                 _logger.LogWarning("Brak kategorii w bazie. Najpierw uruchom CategorySeeder!");
                 return;
@@ -41,8 +47,9 @@ namespace Granary.Api.Seeders
                 ["frozen"] = "Mrożonki"
             };
 
-            var catByName = categories.ToDictionary(c => c.Name.Trim().ToLower(), c => c.Id);
-            var defaultCategoryId = categories.FirstOrDefault(c => c.Name.ToLower() == "inne")?.Id ?? categories.First().Id;
+            var catByName = categories.ToDictionary(c => c.Name.Trim(), c => c.Id, StringComparer.OrdinalIgnoreCase);
+            var defaultCategoryId = categories.FirstOrDefault(c => string.Equals(c.Name, "inne", StringComparison.OrdinalIgnoreCase))?.Id
+                                    ?? categories[0].Id;
 
             var jsonPath = Path.Combine(AppContext.BaseDirectory, "Seeders", "Data", "products.json");
             if (!File.Exists(jsonPath))
@@ -57,43 +64,42 @@ namespace Granary.Api.Seeders
             }
 
             var jsonContent = await File.ReadAllTextAsync(jsonPath);
-            var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-            var productSeedList = JsonSerializer.Deserialize<List<ProductJsonModel>>(jsonContent, options);
+            var productSeedList = JsonSerializer.Deserialize<List<ProductJsonModel>>(jsonContent, CaseInsensitiveJsonOptions);
 
-            if (productSeedList == null || !productSeedList.Any()) return;
+            if (productSeedList is not { Count: > 0 }) return;
 
             var existingProducts = await _context.Products.ToListAsync();
-            var existingMap = existingProducts.ToDictionary(p => p.Name.ToLower().Trim(), p => p);
+            var existingMap = existingProducts.ToDictionary(p => p.Name.Trim(), p => p, StringComparer.OrdinalIgnoreCase);
 
             var toAdd = new List<Product>();
 
             foreach (var item in productSeedList)
             {
-                var normalizedName = item.Name.ToLower().Trim();
+                var trimmedName = (item.Name ?? string.Empty).Trim();
 
                 var catId = defaultCategoryId;
                 if (!string.IsNullOrEmpty(item.CategorySlug) &&
                     slugToCategoryName.TryGetValue(item.CategorySlug, out var targetCatName) &&
-                    catByName.TryGetValue(targetCatName.ToLower().Trim(), out var foundId))
+                    catByName.TryGetValue(targetCatName.Trim(), out var foundId))
                 {
                     catId = foundId;
                 }
 
-                if (!existingMap.ContainsKey(normalizedName))
+                if (!existingMap.ContainsKey(trimmedName))
                 {
                     toAdd.Add(new Product
                     {
                         Id = Guid.NewGuid(),
-                        Name = item.Name.Trim(),
+                        Name = trimmedName,
                         CategoryId = catId,
                         ImageUrl = item.ImageUrl,
-                        Unit = item.DefaultUnit ?? "szt.", 
+                        Unit = item.DefaultUnit ?? "szt.",
                         DefaultShelfLifeDays = item.DefaultShelfLifeDays > 0 ? item.DefaultShelfLifeDays : 7
                     });
                 }
             }
 
-            if (toAdd.Any())
+            if (toAdd.Count > 0)
             {
                 await _context.Products.AddRangeAsync(toAdd);
                 await _context.SaveChangesAsync();
@@ -101,13 +107,12 @@ namespace Granary.Api.Seeders
             }
         }
 
-        private class ProductJsonModel
-        {
-            public string Name { get; set; } = string.Empty;
-            public string? CategorySlug { get; set; }
-            public string? ImageUrl { get; set; }
-            public string? DefaultUnit { get; set; }
-            public int DefaultShelfLifeDays { get; set; }
-        }
+        [method: JsonConstructor]
+        private sealed record ProductJsonModel(
+            string? Name,
+            string? CategorySlug,
+            string? ImageUrl,
+            string? DefaultUnit,
+            int DefaultShelfLifeDays);
     }
 }

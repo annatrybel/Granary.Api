@@ -24,18 +24,4 @@ public static class ClaimsPrincipalExtensions
 
         return guid;
     }
-
-    /// <summary>
-    /// Bezpiecznie próbuje pobrać GUID użytkownika (zwraca null zamiast rzucać błąd).
-    /// </summary>
-    public static Guid? TryGetUserId(this ClaimsPrincipal? user)
-    {
-        var val = user?.FindFirstValue(ClaimTypes.NameIdentifier)
-               ?? user?.FindFirstValue(JwtRegisteredClaimNames.Sub)
-               ?? user?.FindFirstValue("sub")
-               ?? user?.FindFirstValue("id")
-               ?? user?.FindFirstValue("userId");
-
-        return Guid.TryParse(val, out var guid) ? guid : null;
-    }
 }

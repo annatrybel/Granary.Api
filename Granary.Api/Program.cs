@@ -2,29 +2,30 @@ using Granary.Api.Extensions;
 using Granary.Api.Models;
 using Granary.Api.Models.DatabaseModels;
 using Granary.Api.Services;
-using Granary.Api.Services.Storage;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json.Serialization;
 
-// ==========================================
-// ŁADOWANIE KONFIGURACJI (.env)
-// ==========================================
-WebApplicationExtensions.LoadDotEnv();
-
 var builder = WebApplication.CreateBuilder(args);
+
+// ==========================================
+// ŁADOWANIE KONFIGURACJI (.env) & HOST
+// ==========================================
+builder.AddDotEnvConfiguration();
+builder.ConfigureCustomHost();
 
 // ==========================================
 // BAZA DANYCH I IDENTITY
 // ==========================================
-string? rawConnectionString = builder.Configuration.GetValue<bool>("IS_IN_CONTAINER")
-    ? builder.Configuration.GetConnectionString("DefaultConnection")
-    : builder.Configuration.GetConnectionString("DefaultConnection_LOCAL");
+builder.Services.AddDbContext<GranaryDbContext>((sp, options) =>
+{
+    var configuration = sp.GetRequiredService<IConfiguration>();
+    var rawConnectionString = configuration.GetValue<bool>("IS_IN_CONTAINER")
+        ? configuration.GetConnectionString("DefaultConnection")
+        : configuration.GetConnectionString("DefaultConnection_LOCAL");
 
-var connectionString = ConnectionStringConverter.Convert(rawConnectionString);
-
-builder.Services.AddDbContext<GranaryDbContext>(options =>
-    options.UseNpgsql(connectionString));
+    options.UseNpgsql(ConnectionStringConverter.Convert(rawConnectionString ?? string.Empty));
+});
 
 builder.Services.AddIdentity<ApplicationUser, IdentityRole<Guid>>(options =>
 {
@@ -38,20 +39,30 @@ builder.Services.AddIdentity<ApplicationUser, IdentityRole<Guid>>(options =>
     .AddEntityFrameworkStores<GranaryDbContext>()
     .AddDefaultTokenProviders();
 
+builder.Services.Configure<PasswordHasherOptions>(options => options.IterationCount = 210_000);
+
 // ==========================================
 // REJESTRACJA METOD ROZSZERZAJĄCYCH (DI)
 // ==========================================
-builder.Services.AddCustomAuthentication(builder.Configuration);
-builder.Services.AddCustomCors(builder.Configuration);
+builder.Services.AddCustomAuthentication();
+builder.Services.AddCustomCors();
 builder.Services.AddCustomRateLimiter();
 builder.Services.AddCustomSwagger();
-builder.Services.AddBusinessServices(builder.Configuration);
+builder.Services.AddBusinessServices();
 
 builder.Services.AddMemoryCache();
 builder.Services.AddHealthChecks();
 builder.Services.AddResponseCompression();
+builder.Services.AddProblemDetails();
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
 builder.Services.AddControllers()
+    .ConfigureApiBehaviorOptions(options =>
+    {
+        options.InvalidModelStateResponseFactory = context =>
+            ProblemDetailsHelper.ToJsonResult(
+                ProblemDetailsHelper.CreateFromModelState(context.HttpContext, context.ModelState));
+    })
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter());
@@ -62,18 +73,15 @@ builder.Services.AddEndpointsApiExplorer();
 // ==========================================
 // PIPELINE APLIKACJI & INICJALIZACJA
 // ==========================================
-builder.WebHost.ConfigureKestrel(options =>
-{
-    options.ConfigurationLoader = null;   //przeniesc
-});
-
-builder.Services.AddHttpContextAccessor();
-builder.Services.AddHttpClient<IFileStorageService, FileStorageService>();  //przeniesc do rozszerzen
-
 var app = builder.Build();
 
 app.UseCustomMiddlewarePipeline();
 
-await app.InitializeDatabaseAsync();
+if (app.Configuration.GetValue("Database:AutoInitialize", true))
+{
+    await app.InitializeDatabaseAsync();
+}
 
 app.Run();
+
+public partial class Program;

@@ -1,6 +1,6 @@
 ﻿using System.ComponentModel.DataAnnotations;
 
-namespace Granary.Api.Models.Dto
+namespace Granary.Api.Models.Dto.Catalog
 {
     public class CreateOrUpdateCatalogProductDto
     {

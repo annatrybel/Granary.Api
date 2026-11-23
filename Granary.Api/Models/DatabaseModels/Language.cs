@@ -18,8 +18,8 @@ namespace Granary.Api.Models.DatabaseModels
         public string FlagEmoji { get; set; } = string.Empty; 
 
         public bool IsActive { get; set; } = true;
-        public bool IsDefault { get; set; } = false; 
-        public int DisplayOrder { get; set; } = 0;
+        public bool IsDefault { get; set; }
+        public int DisplayOrder { get; set; }
 
         public ICollection<UiTranslation> Translations { get; set; } = new List<UiTranslation>();
     }

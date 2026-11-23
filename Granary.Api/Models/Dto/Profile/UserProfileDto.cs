@@ -11,6 +11,7 @@ namespace Granary.Api.Models.Dto.Profile
         public string? AvatarUrl { get; set; }
         public bool DarkMode { get; set; }
         public string? Language { get; set; }
+        public bool ExpiryNotifications { get; set; }
 
         /// <summary>Identyfikator GUID wybranej diety ze słownika Diets.</summary>
         public Guid? DietId { get; set; }

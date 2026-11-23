@@ -1,4 +1,5 @@
 ﻿using System.Text.Json;
+using System.Text.Json.Serialization;
 using Granary.Api.Models;
 using Granary.Api.Models.DatabaseModels;
 using Microsoft.EntityFrameworkCore;
@@ -9,6 +10,11 @@ namespace Granary.Api.Seeders
 {
     public class RecipeSeeder
     {
+        private static readonly JsonSerializerOptions CaseInsensitiveJsonOptions = new()
+        {
+            PropertyNameCaseInsensitive = true
+        };
+
         private readonly GranaryDbContext _context;
         private readonly ILogger<RecipeSeeder> _logger;
 
@@ -38,18 +44,19 @@ namespace Granary.Api.Seeders
             }
 
             var jsonContent = await File.ReadAllTextAsync(jsonPath);
-            var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-            var seedModels = JsonSerializer.Deserialize<List<RecipeJsonModel>>(jsonContent, options);
+            var seedModels = JsonSerializer.Deserialize<List<RecipeJsonModel>>(jsonContent, CaseInsensitiveJsonOptions);
 
-            if (seedModels == null || !seedModels.Any()) return;
+            if (seedModels is not { Count: > 0 }) return;
 
             var existingProducts = await _context.Products.ToListAsync();
+#pragma warning disable CA1304, CA1311, CA1862 // Translated to PostgreSQL LOWER() by EF Core
             var defaultCategory = await _context.Categories.FirstOrDefaultAsync(c => c.Name.ToLower() == "inne")
+#pragma warning restore CA1304, CA1311, CA1862
                                   ?? await _context.Categories.FirstOrDefaultAsync();
             var defaultCategoryId = defaultCategory?.Id ?? Guid.NewGuid();
 
             var existingRecipes = await _context.Recipes.AsNoTracking().ToListAsync();
-            var existingRecipeMap = existingRecipes.ToDictionary(r => r.Title.Trim().ToLower(), r => r.Id);
+            var existingRecipeMap = existingRecipes.ToDictionary(r => r.Title.Trim(), r => r.Id, StringComparer.OrdinalIgnoreCase);
 
             var recipesWithIngredients = await _context.RecipeIngredients
                 .AsNoTracking()
@@ -59,16 +66,16 @@ namespace Granary.Api.Seeders
 
             foreach (var rModel in seedModels)
             {
-                var normalizedTitle = rModel.Title.Trim().ToLower();
+                var trimmedTitle = rModel.Title.Trim();
 
-                if (!existingRecipeMap.TryGetValue(normalizedTitle, out var recipeId))
+                if (!existingRecipeMap.TryGetValue(trimmedTitle, out var recipeId))
                 {
                     recipeId = Guid.NewGuid();
                     var newRecipe = new RecipeEntity
                     {
                         Id = recipeId,
-                        Title = rModel.Title.Trim(),
-                        Instructions = rModel.Instructions,
+                        Title = trimmedTitle,
+                        Instructions = rModel.Instructions ?? string.Empty,
                         PrepTimeMinutes = rModel.PrepTimeMinutes > 0 ? rModel.PrepTimeMinutes : 15,
                         Servings = rModel.Servings > 0 ? rModel.Servings : 2,
                         ImageUrl = rModel.ImageUrl,
@@ -77,7 +84,7 @@ namespace Granary.Api.Seeders
                     };
 
                     _context.Recipes.Add(newRecipe);
-                    existingRecipeMap[normalizedTitle] = recipeId;
+                    existingRecipeMap[trimmedTitle] = recipeId;
                 }
 
                 if (recipesWithIngredients.Contains(recipeId))
@@ -85,17 +92,19 @@ namespace Granary.Api.Seeders
                     continue;
                 }
 
-                foreach (var ingModel in rModel.Ingredients)
+                foreach (var ingModel in rModel.Ingredients ?? [])
                 {
-                    var normalizedIngName = ingModel.ProductName.Trim().ToLower();
+                    var trimmedIngName = (ingModel.ProductName ?? string.Empty).Trim();
+                    var resolvedUnit = string.IsNullOrWhiteSpace(ingModel.Unit) ? "szt." : ingModel.Unit;
 
-                    var product = existingProducts.FirstOrDefault(p => p.Name.Trim().ToLower() == normalizedIngName);
+                    var product = existingProducts.FirstOrDefault(p =>
+                        string.Equals(p.Name.Trim(), trimmedIngName, StringComparison.OrdinalIgnoreCase));
 
                     if (product == null)
                     {
                         product = existingProducts.FirstOrDefault(p =>
-                            p.Name.ToLower().Contains(normalizedIngName) ||
-                            normalizedIngName.Contains(p.Name.ToLower()));
+                            p.Name.Contains(trimmedIngName, StringComparison.OrdinalIgnoreCase) ||
+                            trimmedIngName.Contains(p.Name, StringComparison.OrdinalIgnoreCase));
                     }
 
                     if (product == null)
@@ -103,9 +112,9 @@ namespace Granary.Api.Seeders
                         product = new Product
                         {
                             Id = Guid.NewGuid(),
-                            Name = ingModel.ProductName.Trim(),
+                            Name = trimmedIngName,
                             CategoryId = defaultCategoryId,
-                            Unit = !string.IsNullOrWhiteSpace(ingModel.Unit) ? ingModel.Unit : "szt.",
+                            Unit = resolvedUnit,
                             CreatedByUserId = null,
                             CreatedAt = DateTime.UtcNow
                         };
@@ -120,7 +129,7 @@ namespace Granary.Api.Seeders
                         RecipeId = recipeId,
                         ProductId = product.Id,
                         Quantity = ingModel.Quantity > 0 ? ingModel.Quantity : 1,
-                        Unit = ingModel.Unit ?? product.Unit, // Spójna jednostka
+                        Unit = resolvedUnit,
                         IsOptional = ingModel.IsOptional
                     });
                 }
@@ -132,23 +141,20 @@ namespace Granary.Api.Seeders
             _logger.LogInformation("RecipeSeeder: Pomyślnie załadowano przepisy globalne ze spójnymi jednostkami.");
         }
 
-        private class RecipeJsonModel
-        {
-            public string Title { get; set; } = string.Empty;
-            public string? Description { get; set; }
-            public string Instructions { get; set; } = string.Empty;
-            public int PrepTimeMinutes { get; set; }
-            public int Servings { get; set; }
-            public string? ImageUrl { get; set; }
-            public List<IngredientJsonModel> Ingredients { get; set; } = new();
-        }
+        [method: JsonConstructor]
+        private sealed record RecipeJsonModel(
+            string Title,
+            string? Instructions,
+            int PrepTimeMinutes,
+            int Servings,
+            string? ImageUrl,
+            IReadOnlyList<IngredientJsonModel>? Ingredients);
 
-        private class IngredientJsonModel
-        {
-            public string ProductName { get; set; } = string.Empty;
-            public decimal Quantity { get; set; }
-            public string Unit { get; set; } = "szt.";
-            public bool IsOptional { get; set; }
-        }
+        [method: JsonConstructor]
+        private sealed record IngredientJsonModel(
+            string? ProductName,
+            decimal Quantity,
+            string? Unit,
+            bool IsOptional);
     }
 }

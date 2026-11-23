@@ -27,6 +27,6 @@ namespace Granary.Api.Models.DatabaseModels
         [Required, MaxLength(20)]
         public string Unit { get; set; } = "szt.";
 
-        public bool IsOptional { get; set; } = false;
+        public bool IsOptional { get; set; }
     }
 }

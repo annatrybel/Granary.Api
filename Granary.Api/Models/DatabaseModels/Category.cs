@@ -15,8 +15,8 @@ namespace Granary.Api.Models.DatabaseModels
         [MaxLength(500)]
         public string? ImageUrl { get; set; }
 
-        public int DisplayOrder { get; set; } = 0;
-        public bool IsPantryStaple { get; set; } = false;
+        public int DisplayOrder { get; set; }
+        public bool IsPantryStaple { get; set; }
 
         public ICollection<Product> Products { get; set; } = new List<Product>();
         public ICollection<CategoryTranslation> Translations { get; set; } = new List<CategoryTranslation>();

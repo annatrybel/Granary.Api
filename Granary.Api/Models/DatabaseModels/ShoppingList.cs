@@ -18,7 +18,7 @@ namespace Granary.Api.Models.DatabaseModels
         [Required, MaxLength(100)]
         public string Name { get; set; } = string.Empty; 
 
-        public bool IsMain { get; set; } = false; 
+        public bool IsMain { get; set; }
 
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
         public ICollection<ShoppingListItem> Items { get; set; } = new List<ShoppingListItem>();

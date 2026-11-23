@@ -1,102 +1,65 @@
-﻿using Granary.Api.Models;
-using Granary.Api.Models.DatabaseModels;
-using Granary.Api.Models.Enums;
-using Granary.Api.Services;
-using Microsoft.EntityFrameworkCore;
+using Granary.Api.Services.Notifications;
 
 namespace Granary.Api.Jobs;
 
 public class ExpiryNotificationWorker : BackgroundService
 {
-    private readonly IServiceProvider _serviceProvider;
+    private readonly IServiceScopeFactory _scopeFactory;
+    private readonly IConfiguration _configuration;
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger<ExpiryNotificationWorker> _logger;
 
-    public ExpiryNotificationWorker(IServiceProvider serviceProvider, ILogger<ExpiryNotificationWorker> logger)
+    public ExpiryNotificationWorker(
+        IServiceScopeFactory scopeFactory,
+        IConfiguration configuration,
+        TimeProvider timeProvider,
+        ILogger<ExpiryNotificationWorker> logger)
     {
-        _serviceProvider = serviceProvider;
+        _scopeFactory = scopeFactory;
+        _configuration = configuration;
+        _timeProvider = timeProvider;
         _logger = logger;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (!_configuration.GetValue("BackgroundJobs:Enabled", true))
+        {
+            return;
+        }
+
+        // Catch-up pass on startup so missed 08:00 UTC ticks (e.g. sleeping container or restart) are processed immediately
+        await RunSinglePassAsync(stoppingToken);
+
         while (!stoppingToken.IsCancellationRequested)
         {
-            var now = DateTime.Now;
-            var nextRunTime = DateTime.Today.AddHours(8); 
-
-            if (now > nextRunTime)
+            var utcNow = _timeProvider.GetUtcNow();
+            var nextRunUtc = new DateTimeOffset(utcNow.UtcDateTime.Date.AddHours(8), TimeSpan.Zero);
+            if (utcNow >= nextRunUtc)
             {
-                nextRunTime = nextRunTime.AddDays(1);
+                nextRunUtc = nextRunUtc.AddDays(1);
             }
 
-            var delay = nextRunTime - now;
-
-            await Task.Delay(delay, stoppingToken);
-
-            try
-            {
-                await ProcessExpiringItemsAsync(stoppingToken);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Błąd podczas sprawdzania ważności produktów.");
-            }
+            await Task.Delay(nextRunUtc - utcNow, _timeProvider, stoppingToken);
+            await RunSinglePassAsync(stoppingToken);
         }
     }
 
-    private async Task ProcessExpiringItemsAsync(CancellationToken ct)
+    private async Task RunSinglePassAsync(CancellationToken stoppingToken)
     {
-        using var scope = _serviceProvider.CreateScope();
-        var context = scope.ServiceProvider.GetRequiredService<GranaryDbContext>();
-        var webPushService = scope.ServiceProvider.GetRequiredService<IWebPushService>();
-
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
-        var thresholdDate = today.AddDays(3);
-
-        var expiringItems = await context.PantryItems
-            .Include(p => p.Product)
-            .Include(p => p.User)
-            .Where(p => p.Status == PantryItemStatus.Active
-                     && p.ExpirationDate >= today
-                     && p.ExpirationDate <= thresholdDate)
-            .ToListAsync(ct);
-
-        foreach (var item in expiringItems)
+        try
         {
-            var exists = await context.Notifications
-                .AnyAsync(n => n.PantryItemId == item.Id, ct);
-
-            if (!exists)
-            {
-                var daysRemaining = item.ExpirationDate.DayNumber - today.DayNumber;
-
-                context.Notifications.Add(new Notification
-                {
-                    UserId = item.UserId,
-                    PantryItemId = item.Id,
-                    ProductName = item.Product?.Name ?? "Produkt",
-                    DaysRemaining = daysRemaining,
-                    IsRead = false,
-                    CreatedAtUtc = DateTime.UtcNow
-                });
-
-                if (item.User.ExpiryNotifications)
-                {
-                    string timeText = daysRemaining <= 0 ? "dzisiaj!" : $"za {daysRemaining} dni";
-                    await webPushService.SendAsync(
-                        item.UserId,
-                        "Granary: Ważność produktu!",
-                        $"{item.Product?.Name ?? "Produkt"} traci ważność {timeText}"
-                    );
-                }
-            }
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var notificationService = scope.ServiceProvider.GetRequiredService<INotificationService>();
+            await notificationService.ProcessDueExpiryAlertsAsync(stoppingToken);
         }
-
-        var halfYearAgo = DateTime.UtcNow.AddMonths(-6);
-        await context.PantryItems
-            .Where(p => p.Status != PantryItemStatus.Active && p.ResolvedAt < halfYearAgo)
-            .ExecuteDeleteAsync(ct); 
-
-        await context.SaveChangesAsync(ct);
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Graceful shutdown
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Błąd podczas sprawdzania ważności produktów.");
+        }
     }
 }

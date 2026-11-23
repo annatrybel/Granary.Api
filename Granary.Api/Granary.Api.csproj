@@ -4,17 +4,13 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);1591</NoWarn>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
     <UserSecretsId>8c0600e5-a67a-4913-8116-0c0adc63f510</UserSecretsId>
     <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
     <DockerComposeProjectPath>..\docker-compose.dcproj</DockerComposeProjectPath>
   </PropertyGroup>
-
-  <ItemGroup>
-    <Compile Remove="Models\Dto\Nowy folder\**" />
-    <Content Remove="Models\Dto\Nowy folder\**" />
-    <EmbeddedResource Remove="Models\Dto\Nowy folder\**" />
-    <None Remove="Models\Dto\Nowy folder\**" />
-  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="DotNetEnv" Version="3.2.0" />
@@ -36,7 +32,6 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
     <PackageReference Include="Supabase" Version="8.4.0" />
     <PackageReference Include="Swashbuckle.AspNetCore" Version="10.2.3" />
-    <PackageReference Include="System.Linq.Dynamic.Core" Version="1.7.3" />
     <PackageReference Include="WebPush" Version="1.0.13" />
   </ItemGroup>
 
@@ -52,5 +47,9 @@
 		<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
 	</None>
 	</ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Granary.Api.IntegrationTests" />
+  </ItemGroup>
 
 </Project>

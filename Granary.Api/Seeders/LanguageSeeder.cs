@@ -1,4 +1,5 @@
 ﻿using System.Text.Json;
+using System.Text.Json.Serialization;
 using Granary.Api.Models;
 using Granary.Api.Models.DatabaseModels;
 using Microsoft.EntityFrameworkCore;
@@ -7,6 +8,11 @@ namespace Granary.Api.Seeders
 {
     public class LanguageSeeder
     {
+        private static readonly JsonSerializerOptions CaseInsensitiveJsonOptions = new()
+        {
+            PropertyNameCaseInsensitive = true
+        };
+
         private readonly GranaryDbContext _context;
         private readonly ILogger<LanguageSeeder> _logger;
 
@@ -26,10 +32,9 @@ namespace Granary.Api.Seeders
                     _logger.LogInformation("Wczytywanie języków ze ścieżki: {Path}", languagesPath);
 
                     var json = await File.ReadAllTextAsync(languagesPath);
-                    var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-                    var languagesData = JsonSerializer.Deserialize<List<LanguageSeedModel>>(json, options);
+                    var languagesData = JsonSerializer.Deserialize<List<LanguageSeedModel>>(json, CaseInsensitiveJsonOptions);
 
-                    if (languagesData != null && languagesData.Any())
+                    if (languagesData is { Count: > 0 })
                     {
                         var languages = languagesData.Select(l => new Language
                         {
@@ -52,9 +57,10 @@ namespace Granary.Api.Seeders
 
                 foreach (var lang in allLanguages)
                 {
-                    var fileName = lang.Code.ToLower() == "pl"
+                    var normalizedCode = lang.Code.ToLowerInvariant();
+                    var fileName = string.Equals(normalizedCode, "pl", StringComparison.Ordinal)
                         ? "UiTranslations.json"
-                        : $"UiTranslations_{lang.Code.ToLower()}.json";
+                        : $"UiTranslations_{normalizedCode}.json";
 
                     string translationsPath;
                     try
@@ -68,10 +74,9 @@ namespace Granary.Api.Seeders
                     }
 
                     var json = await File.ReadAllTextAsync(translationsPath);
-                    var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-                    var translationsData = JsonSerializer.Deserialize<List<TranslationSeedModel>>(json, options);
+                    var translationsData = JsonSerializer.Deserialize<List<TranslationSeedModel>>(json, CaseInsensitiveJsonOptions);
 
-                    if (translationsData != null && translationsData.Any())
+                    if (translationsData is { Count: > 0 })
                     {
                         var existingKeys = await _context.UiTranslations
                             .Where(t => t.LanguageId == lang.Id)
@@ -88,7 +93,7 @@ namespace Granary.Api.Seeders
                                 LanguageId = lang.Id
                             }).ToList();
 
-                        if (newTranslations.Any())
+                        if (newTranslations.Count > 0)
                         {
                             await _context.UiTranslations.AddRangeAsync(newTranslations);
                             await _context.SaveChangesAsync();
@@ -109,12 +114,13 @@ namespace Granary.Api.Seeders
             if (File.Exists(basePath)) return basePath;
 
             var currentPath = Path.Combine(Directory.GetCurrentDirectory(), "Seeders", "Data", fileName);
-            if (File.Exists(currentPath)) return currentPath;
-
-            throw new FileNotFoundException($"Nie odnaleziono pliku: {fileName}. Szukano w: {basePath} oraz {currentPath}");
+            return File.Exists(currentPath) ? currentPath : throw new FileNotFoundException($"Nie odnaleziono pliku: {fileName}. Szukano w: {basePath} oraz {currentPath}");
         }
 
-        private record LanguageSeedModel(string Code, string Name, string FlagEmoji, bool IsActive, bool IsDefault, int DisplayOrder);
-        private record TranslationSeedModel(string Key, string Value);
+        [method: JsonConstructor]
+        private sealed record LanguageSeedModel(string Code, string Name, string FlagEmoji, bool IsActive, bool IsDefault, int DisplayOrder);
+
+        [method: JsonConstructor]
+        private sealed record TranslationSeedModel(string Key, string Value);
     }
 }

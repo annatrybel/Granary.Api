@@ -7,7 +7,9 @@ namespace Granary.Api.Models
     {
         public GranaryDbContext CreateDbContext(string[] args)
         {
-            var envPath = Path.Combine(Directory.GetParent(Directory.GetCurrentDirectory()).FullName, ".env");
+            var currentDirectory = Directory.GetCurrentDirectory();
+            var envDirectory = Directory.GetParent(currentDirectory)?.FullName ?? currentDirectory;
+            var envPath = Path.Combine(envDirectory, ".env");
             if (File.Exists(envPath))
             {
                 DotNetEnv.Env.Load(envPath);

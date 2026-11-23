@@ -14,7 +14,7 @@ namespace Granary.Api.Models.DatabaseModels
 
         [ForeignKey(nameof(RecipeId))]
         public Recipe Recipe { get; set; } = null!;
-        public bool IsFavorite { get; set; } = false;
+        public bool IsFavorite { get; set; }
         public bool? Vote { get; set; }
 
         public DateTime? FavoritedAt { get; set; }

@@ -1,7 +1,5 @@
-﻿using Granary.Api.Controllers;
 using Granary.Api.Models.Dto;
 using Granary.Api.Models.Dto.Recipes;
-using Granary.Api.Services.Interfaces;
 using Granary.Api.Services.Recipes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -18,14 +16,10 @@ namespace Granary.Api.Controllers.AdminPanel
     public class AdminRecipesController : GranaryBaseController
     {
         private readonly IAdminRecipeService _adminRecipeService;
-        private readonly IRecipeService _recipeService;
 
-        public AdminRecipesController(
-            IAdminRecipeService adminRecipeService,
-            IRecipeService recipeService) 
+        public AdminRecipesController(IAdminRecipeService adminRecipeService)
         {
             _adminRecipeService = adminRecipeService;
-            _recipeService = recipeService;
         }
 
         /// <summary>
@@ -35,9 +29,11 @@ namespace Granary.Api.Controllers.AdminPanel
         /// <response code="401">Wymagana rola Administrator.</response>
         [HttpGet("kpis")]
         [ProducesResponseType(typeof(AdminRecipeKpisDto), StatusCodes.Status200OK)]
-        public async Task<IActionResult> GetKpis()
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        public async Task<IActionResult> GetKpis(CancellationToken ct)
         {
-            var result = await _adminRecipeService.GetKpisAsync();
+            var result = await _adminRecipeService.GetKpisAsync(ct);
             return HandleServiceResult(result);
         }
 
@@ -45,13 +41,17 @@ namespace Granary.Api.Controllers.AdminPanel
         /// Pobiera paginowaną listę dań oficjalnych z możliwością filtrowania po diecie, frazie i alertach jakościowych.
         /// </summary>
         /// <param name="filter">Filtry zapytań (w tym parametr needsAttention zawężający listę do dań z hejtem).</param>
+        /// <param name="lang">Docelowy język tłumaczeń (domyślnie "pl").</param>
+        /// <param name="ct">Token anulowania żądania.</param>
         /// <response code="200">Zwrócono stronę listy przepisów.</response>
         /// <response code="401">Brak uprawnień administratora.</response>
         [HttpGet]
         [ProducesResponseType(typeof(PagedResult<AdminRecipeListItemDto>), StatusCodes.Status200OK)]
-        public async Task<IActionResult> GetRecipes([FromQuery] AdminRecipeFilterDto filter, [FromQuery] string lang = "pl")
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        public async Task<IActionResult> GetRecipes([FromQuery] AdminRecipeFilterDto filter, [FromQuery] string lang = "pl", CancellationToken ct = default)
         {
-            var result = await _adminRecipeService.GetRecipesAsync(filter, lang);
+            var result = await _adminRecipeService.GetRecipesAsync(filter, lang, ct);
             return HandleServiceResult(result);
         }
 
@@ -59,14 +59,17 @@ namespace Granary.Api.Controllers.AdminPanel
         /// Pobiera dane szczegółowe oficjalnego dania przygotowane do formularza edycji.
         /// </summary>
         /// <param name="id">Identyfikator GUID dania systemowego.</param>
+        /// <param name="ct">Token anulowania żądania.</param>
         /// <response code="200">Pomyślnie pobrano danie do edycji.</response>
         /// <response code="404">Danie nie istnieje lub jest prywatnym daniem użytkownika.</response>
         [HttpGet("{id:guid}")]
         [ProducesResponseType(typeof(AdminRecipeEditDto), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status404NotFound)]
-        public async Task<IActionResult> GetForEdit([FromRoute] Guid id)
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> GetForEdit([FromRoute] Guid id, CancellationToken ct)
         {
-            var result = await _adminRecipeService.GetForEditAsync(id);
+            var result = await _adminRecipeService.GetForEditAsync(id, ct);
             return HandleServiceResult(result);
         }
 
@@ -74,14 +77,18 @@ namespace Granary.Api.Controllers.AdminPanel
         /// Tworzy nowy oficjalny przepis systemowy w bazie platformy.
         /// </summary>
         /// <param name="dto">Dane nowego dania ze składnikami z oficjalnego katalogu.</param>
+        /// <param name="ct">Token anulowania żądania.</param>
         /// <response code="200">Przepis został utworzony.</response>
         /// <response code="400">Błąd walidacji danych.</response>
         [HttpPost]
         [ProducesResponseType(typeof(AdminRecipeEditDto), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        public async Task<IActionResult> Create([FromBody] AdminRecipeEditDto dto)
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> Create([FromBody] AdminRecipeEditDto dto, CancellationToken ct)
         {
-            var result = await _adminRecipeService.CreateAsync(dto);
+            var result = await _adminRecipeService.CreateAsync(dto, ct);
             return HandleServiceResult(result);
         }
 
@@ -90,16 +97,19 @@ namespace Granary.Api.Controllers.AdminPanel
         /// </summary>
         /// <param name="id">GUID aktualizowanego dania.</param>
         /// <param name="dto">Zaktualizowane dane dania.</param>
+        /// <param name="ct">Token anulowania żądania.</param>
         /// <response code="200">Przepis zaktualizowany pomyślnie.</response>
         /// <response code="400">Błąd walidacji.</response>
         /// <response code="404">Nie znaleziono dania systemowego.</response>
         [HttpPut("{id:guid}")]
         [ProducesResponseType(typeof(AdminRecipeEditDto), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status400BadRequest)]
-        [ProducesResponseType(StatusCodes.Status404NotFound)]
-        public async Task<IActionResult> Update([FromRoute] Guid id, [FromBody] AdminRecipeEditDto dto)
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> Update([FromRoute] Guid id, [FromBody] AdminRecipeEditDto dto, CancellationToken ct)
         {
-            var result = await _adminRecipeService.UpdateAsync(id, dto);
+            var result = await _adminRecipeService.UpdateAsync(id, dto, ct);
             return HandleServiceResult(result);
         }
 
@@ -107,14 +117,17 @@ namespace Granary.Api.Controllers.AdminPanel
         /// Trwale usuwa oficjalny przepis systemowy wraz z mediami i powiązaniami.
         /// </summary>
         /// <param name="id">GUID usuwanego dania.</param>
+        /// <param name="ct">Token anulowania żądania.</param>
         /// <response code="200">Przepis został usunięty.</response>
         /// <response code="404">Nie znaleziono dania systemowego.</response>
         [HttpDelete("{id:guid}")]
         [ProducesResponseType(typeof(bool), StatusCodes.Status200OK)]
-        [ProducesResponseType(StatusCodes.Status404NotFound)]
-        public async Task<IActionResult> Delete([FromRoute] Guid id)
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> Delete([FromRoute] Guid id, CancellationToken ct)
         {
-            var result = await _adminRecipeService.DeleteAsync(id);
+            var result = await _adminRecipeService.DeleteAsync(id, ct);
             return HandleServiceResult(result);
         }
 
@@ -123,9 +136,11 @@ namespace Granary.Api.Controllers.AdminPanel
         /// </summary>
         [HttpGet("diets")]
         [ProducesResponseType(typeof(IEnumerable<DietDto>), StatusCodes.Status200OK)]
-        public async Task<IActionResult> GetDiets([FromQuery] string lang = "pl")
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        public async Task<IActionResult> GetDiets([FromQuery] string lang = "pl", CancellationToken ct = default)
         {
-            var result = await _recipeService.GetDietsAsync(lang);
+            var result = await _adminRecipeService.GetDietsAsync(lang, ct);
             return HandleServiceResult(result);
         }
     }

@@ -1,4 +1,4 @@
-﻿namespace Granary.Api.Models.Dto.Translations
+namespace Granary.Api.Models.Dto.Translations
 {
     public class SyncTranslationsPayloadDto
     {
@@ -19,4 +19,14 @@
         public int Updated { get; set; }
         public int Pruned { get; set; }
     }
+
+    public sealed record AiTranslationSyncResultDto(
+        bool Success,
+        int Count,
+        string Message,
+        int UiCount = 0,
+        int ProductsCount = 0,
+        int CategoriesCount = 0,
+        int DietsCount = 0,
+        int RecipesCount = 0);
 }
