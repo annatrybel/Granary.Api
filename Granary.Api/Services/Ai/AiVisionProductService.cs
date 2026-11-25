@@ -6,11 +6,6 @@ using Granary.Api.Services.Storage;
 
 namespace Granary.Api.Services.Ai;
 
-public interface IAiVisionProductService
-{
-    Task<ServiceResult<ScannedProductDto>> RecognizeProductFromImageAsync(UploadedFile? imageFile, CancellationToken ct = default);
-}
-
 public class AiVisionProductService : IAiVisionProductService
 {
     private const string VisionPrompt = @"Analyze this food product image. Identify what it is and suggest storage details.

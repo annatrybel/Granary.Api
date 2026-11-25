@@ -5,24 +5,6 @@ using Microsoft.Extensions.Options;
 
 namespace Granary.Api.Services.Ai;
 
-public sealed record PollinationsImageRequest(
-    string Prompt,
-    int Width,
-    int Height,
-    int Seed,
-    string NegativePrompt);
-
-public sealed record GeneratedImagePayload(
-    byte[] Bytes,
-    string ContentType);
-
-public interface IPollinationsImageClient
-{
-    Task<ServiceResult<GeneratedImagePayload>> FetchImageAsync(
-        PollinationsImageRequest request,
-        CancellationToken ct = default);
-}
-
 public sealed class PollinationsImageClient : IPollinationsImageClient
 {
     private readonly HttpClient _httpClient;

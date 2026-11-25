@@ -4,18 +4,7 @@ using Granary.Api.Services.Errors;
 using Granary.Api.Services.Results;
 
 namespace Granary.Api.Services.Ai
-{
-    public interface IAiImageService
-    {
-        Task<ServiceResult<GeneratedRecipeImageDto>> GenerateRecipeImageAsync(
-            string? recipeTitle,
-            CancellationToken ct = default);
-
-        Task<ServiceResult<string>> GenerateProductImageAsync(
-            string? productName,
-            CancellationToken ct = default);
-    }
-
+{  
     public class AiImageService : IAiImageService
     {
         private const string NegativePrompt =
