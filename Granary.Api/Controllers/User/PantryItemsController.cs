@@ -2,7 +2,7 @@ using Granary.Api.Models.Dto;
 using Granary.Api.Models.Dto.Pantry;
 using Granary.Api.Models.Enums;
 using Granary.Api.Services.Ai;
-using Granary.Api.Services.Interfaces;
+using Granary.Api.Services.Pantry;
 using Granary.Api.Services.Results;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;

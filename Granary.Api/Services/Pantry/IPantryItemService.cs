@@ -2,10 +2,9 @@ using Granary.Api.Models.Dto;
 using Granary.Api.Models.Dto.Pantry;
 using Granary.Api.Models.Dto.Recipes;
 using Granary.Api.Models.Enums;
-using Granary.Api.Services.Pantry;
 using Granary.Api.Services.Results;
 
-namespace Granary.Api.Services.Interfaces
+namespace Granary.Api.Services.Pantry
 {
     public interface IPantryItemService
     {

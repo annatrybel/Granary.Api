@@ -4,7 +4,7 @@ using Granary.Api.Services.Results;
 using Granary.Api.Services.Storage;
 using Microsoft.EntityFrameworkCore;
 
-namespace Granary.Api.Services
+namespace Granary.Api.Services.Catalog
 {
     public interface IAdminCategoryService
     {

@@ -1,7 +1,7 @@
 using Granary.Api.Models.Dto.Shopping;
 using Granary.Api.Services.Results;
 
-namespace Granary.Api.Services.Interfaces
+namespace Granary.Api.Services.Shopping
 {
     public interface IShoppingListService
     {

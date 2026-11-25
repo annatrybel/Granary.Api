@@ -2,8 +2,8 @@
 using Granary.Api.Models.DatabaseModels;
 using Granary.Api.Models.Dto.Auth;
 using Granary.Api.Models.Settings;
+using Granary.Api.Services.Email;
 using Granary.Api.Services.Errors;
-using Granary.Api.Services.Interfaces;
 using Granary.Api.Services.Results;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;

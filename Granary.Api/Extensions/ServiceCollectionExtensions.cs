@@ -2,15 +2,15 @@
 using Granary.Api.Models;
 using Granary.Api.Models.Settings;
 using Granary.Api.Seeders;
-using Granary.Api.Services;
 using Granary.Api.Services.Ai;
 using Granary.Api.Services.Auth;
 using Granary.Api.Services.Catalog;
 using Granary.Api.Services.Email;
 using Granary.Api.Services.Errors;
-using Granary.Api.Services.Interfaces;
 using Granary.Api.Services.Localization;
 using Granary.Api.Services.Notifications;
+using Granary.Api.Services.Pantry;
+using Granary.Api.Services.Profile;
 using Granary.Api.Services.Recipes;
 using Granary.Api.Services.Shopping;
 using Granary.Api.Services.Storage;

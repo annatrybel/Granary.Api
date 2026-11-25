@@ -8,13 +8,11 @@ using Granary.Api.Models.Dto.Recipes;
 using Granary.Api.Models.Enums;
 using Granary.Api.Services.Catalog;
 using Granary.Api.Services.Errors;
-using Granary.Api.Services.Interfaces;
 using Granary.Api.Services.Localization;
-using Granary.Api.Services.Pantry;
 using Granary.Api.Services.Results;
 using Microsoft.EntityFrameworkCore;
 
-namespace Granary.Api.Services
+namespace Granary.Api.Services.Pantry
 {
     public class PantryItemService : IPantryItemService
     {

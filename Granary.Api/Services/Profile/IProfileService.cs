@@ -3,7 +3,7 @@ using Granary.Api.Models.Dto.Profile;
 using Granary.Api.Services.Results;
 using Granary.Api.Services.Storage;
 
-namespace Granary.Api.Services.Interfaces
+namespace Granary.Api.Services.Profile
 {
     public readonly record struct OptionalDietPatch(bool IsSpecified, Guid? DietId)
     {

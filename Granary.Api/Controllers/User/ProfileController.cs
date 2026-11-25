@@ -1,7 +1,7 @@
 using Granary.Api.Models.Dto.Contact;
 using Granary.Api.Models.Dto.Profile;
-using Granary.Api.Services.Interfaces;
 using Granary.Api.Services.Notifications;
+using Granary.Api.Services.Profile;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;

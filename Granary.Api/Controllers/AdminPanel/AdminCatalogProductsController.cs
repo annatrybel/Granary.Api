@@ -1,7 +1,7 @@
 ﻿using Granary.Api.Controllers;
 using Granary.Api.Models.Dto;
 using Granary.Api.Models.Dto.Catalog;
-using Granary.Api.Services.Interfaces;
+using Granary.Api.Services.Catalog;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 

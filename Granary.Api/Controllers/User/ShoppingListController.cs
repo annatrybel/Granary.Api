@@ -1,5 +1,5 @@
 using Granary.Api.Models.Dto.Shopping;
-using Granary.Api.Services.Interfaces;
+using Granary.Api.Services.Shopping;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 

@@ -1,7 +1,7 @@
 ﻿using Granary.Api.Models.Dto.Contact;
 using Granary.Api.Services.Results;
 
-namespace Granary.Api.Services.Interfaces
+namespace Granary.Api.Services.Email
 {
     public interface IEmailService
     {

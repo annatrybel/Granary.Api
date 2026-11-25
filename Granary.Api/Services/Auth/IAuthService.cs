@@ -2,7 +2,7 @@ using Granary.Api.Models.Dto.Auth;
 using Granary.Api.Services.Results;
 using Microsoft.AspNetCore.Authentication;
 
-namespace Granary.Api.Services.Interfaces
+namespace Granary.Api.Services.Auth
 {
     public sealed record ExternalChallengeCommand(string Provider, AuthenticationProperties Properties);
 

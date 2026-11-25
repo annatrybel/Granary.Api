@@ -2,7 +2,6 @@
 using Granary.Api.Models.Dto.Contact;
 using Granary.Api.Models.Settings;
 using Granary.Api.Services.Errors;
-using Granary.Api.Services.Interfaces;
 using Granary.Api.Services.Results;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.Extensions.Options;

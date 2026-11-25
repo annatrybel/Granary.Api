@@ -7,7 +7,6 @@ using Granary.Api.Models.Dto.Catalog;
 using Granary.Api.Models.Enums;
 using Granary.Api.Services.Auth;
 using Granary.Api.Services.Errors;
-using Granary.Api.Services.Interfaces;
 using Granary.Api.Services.Localization;
 using Granary.Api.Services.Results;
 using Granary.Api.Services.Storage;

@@ -3,7 +3,6 @@ using Granary.Api.Models;
 using Granary.Api.Models.DatabaseModels;
 using Granary.Api.Models.Dto.Shopping;
 using Granary.Api.Services.Catalog;
-using Granary.Api.Services.Interfaces;
 using Granary.Api.Services.Localization;
 using Granary.Api.Services.Pantry;
 using Granary.Api.Services.Results;

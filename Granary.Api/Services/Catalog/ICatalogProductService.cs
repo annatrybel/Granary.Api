@@ -1,10 +1,9 @@
 using Granary.Api.Models.Dto;
 using Granary.Api.Models.Dto.Catalog;
 using Granary.Api.Services.Auth;
-using Granary.Api.Services.Catalog;
 using Granary.Api.Services.Results;
 
-namespace Granary.Api.Services.Interfaces
+namespace Granary.Api.Services.Catalog
 {
     public interface ICatalogProductService
     {

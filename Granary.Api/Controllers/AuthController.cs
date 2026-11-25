@@ -1,5 +1,5 @@
 ﻿using Granary.Api.Models.Dto.Auth;
-using Granary.Api.Services.Interfaces;
+using Granary.Api.Services.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;

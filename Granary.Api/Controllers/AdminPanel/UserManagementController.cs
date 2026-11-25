@@ -1,10 +1,10 @@
 ﻿using Granary.Api.Models.Dto;
-using Granary.Api.Services.Interfaces;
 using Granary.Api.Services.Results;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Identity;
 using Granary.Api.Models.Dto.Users;
+using Granary.Api.Services.Auth;
 
 namespace Granary.Api.Controllers.AdminPanel
 {

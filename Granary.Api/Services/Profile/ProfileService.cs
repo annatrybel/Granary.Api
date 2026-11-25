@@ -4,15 +4,15 @@ using Granary.Api.Models.Dto.Contact;
 using Granary.Api.Models.Dto.Profile;
 using Granary.Api.Models.Dto.Recipes;
 using Granary.Api.Services.Auth;
+using Granary.Api.Services.Email;
 using Granary.Api.Services.Errors;
-using Granary.Api.Services.Interfaces;
 using Granary.Api.Services.Localization;
 using Granary.Api.Services.Results;
 using Granary.Api.Services.Storage;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
-namespace Granary.Api.Services
+namespace Granary.Api.Services.Profile
 {
     public class ProfileService : IProfileService
     {

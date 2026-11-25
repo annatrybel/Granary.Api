@@ -1,10 +1,9 @@
 ﻿using Granary.Api.Models.Dto;
 using Granary.Api.Models.Dto.Users;
-using Granary.Api.Services.Auth;
 using Granary.Api.Services.Results;
 using Microsoft.AspNetCore.Identity;
 
-namespace Granary.Api.Services.Interfaces
+namespace Granary.Api.Services.Auth
 {
     public interface IUserManagementService
     {
