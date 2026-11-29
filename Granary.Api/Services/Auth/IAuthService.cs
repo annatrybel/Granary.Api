@@ -9,7 +9,6 @@ namespace Granary.Api.Services.Auth
     public interface IAuthService
     {
         Task<ServiceResult> RegisterAsync(RegisterDto registerDto);
-        Task<ServiceResult> ConfirmEmailAsync(ConfirmEmailDto confirmEmailDto);
         Task<ServiceResult<LoginResponse>> Login(LoginDto loginDto);
         Task<ServiceResult<LoginResponse>> AdminLogin(LoginDto loginDto);
         Task<ServiceResult<LoginResponse>> RefreshTokenAsync(RefreshTokenRequestDto dto);

@@ -28,10 +28,7 @@ public sealed class LocalizationService : ILocalizationService
     private readonly IMemoryCache _cache;
     private readonly IGroqClient _groqClient;
 
-    public LocalizationService(
-        GranaryDbContext context,
-        IMemoryCache cache,
-        IGroqClient groqClient)
+    public LocalizationService(GranaryDbContext context, IMemoryCache cache, IGroqClient groqClient)
     {
         _context = context;
         _cache = cache;

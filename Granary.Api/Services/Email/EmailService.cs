@@ -24,7 +24,6 @@ namespace Granary.Api.Services.Email
             _emailOptions = emailOptions.Value;
         }
 
-        #region Formularz Kontaktowy
 
         public async Task<ServiceResult> SendContactMessageToAdminAsync(ContactMessageDto message, string? verifiedCallerEmail = null)
         {
@@ -114,10 +113,6 @@ namespace Granary.Api.Services.Email
             }
         }
 
-        #endregion
-
-        #region Aktywacja Konta
-
         public async Task<ServiceResult> SendAccountActivationEmailAsync(string recipientEmail, string userName, string activationUrl)
         {
             try
@@ -144,10 +139,6 @@ namespace Granary.Api.Services.Email
             }
         }
 
-        #endregion
-
-        #region Reset Hasła
-
         public async Task<ServiceResult> SendPasswordResetEmailAsync(string recipientEmail, string userName, string resetUrl)
         {
             try
@@ -172,10 +163,6 @@ namespace Granary.Api.Services.Email
                 return ServiceResult.Failure(EmailError.SendFailed());
             }
         }
-
-        #endregion
-
-        #region Zaproszenia i Powiadomienia
 
         public async Task<ServiceResult> SendSharedPantryInvitationAsync(
             string senderName,
@@ -251,8 +238,6 @@ namespace Granary.Api.Services.Email
                 return ServiceResult.Failure(EmailError.SendFailed());
             }
         }
-
-        #endregion
 
         private static string StripHeaderLineBreaks(string? value)
             => string.IsNullOrEmpty(value)

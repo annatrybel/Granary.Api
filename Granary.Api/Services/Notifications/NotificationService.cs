@@ -263,8 +263,7 @@ public sealed class NotificationService : INotificationService
 
         if (filterUserId.HasValue)
         {
-            var targetUserId = filterUserId.Value;
-            candidatesQuery = candidatesQuery.Where(p => p.UserId == targetUserId);
+            candidatesQuery = candidatesQuery.Where(p => p.UserId == filterUserId.Value);
         }
 
         var candidates = await candidatesQuery

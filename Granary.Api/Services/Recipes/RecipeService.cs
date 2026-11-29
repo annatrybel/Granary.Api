@@ -75,16 +75,6 @@ namespace Granary.Api.Services.Recipes
                 var dietId = filter.DietId.Value;
                 recipesQuery = recipesQuery.Where(r => r.RecipeDiets.Any(rd => rd.DietId == dietId));
             }
-            else if (!string.IsNullOrWhiteSpace(filter.Diet))
-            {
-                var dietSlug = filter.Diet.Trim().ToLowerInvariant();
-                if (dietSlug != "standard" && dietSlug != "0")
-                {
-#pragma warning disable CA1304, CA1311, CA1862 // Translated to PostgreSQL LOWER() by EF Core
-                    recipesQuery = recipesQuery.Where(r => r.RecipeDiets.Any(rd => rd.Diet.Code.ToLower() == dietSlug));
-#pragma warning restore CA1304, CA1311, CA1862
-                }
-            }
 
             if (hasSelectedItemsFilter)
             {
@@ -560,14 +550,6 @@ namespace Granary.Api.Services.Recipes
             };
 
             _context.Recipes.Add(recipe);
-            _context.UserRecipeInteractions.Add(new UserRecipeInteraction
-            {
-                UserId = userId,
-                RecipeId = recipe.Id,
-                IsFavorite = true,
-                FavoritedAt = now,
-                UpdatedAt = now
-            });
 
             await _context.SaveChangesAsync(ct);
             return await GetByIdAsync(userId, recipe.Id, ct: ct);

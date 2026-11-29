@@ -15,7 +15,6 @@ namespace Granary.Api.Models.Dto.Users
         public string Email { get; set; } = string.Empty;
 
         public string? AvatarUrl { get; set; }
-        public string? Bio { get; set; }
 
         [Required]
         public string RoleId { get; set; } = string.Empty;
@@ -23,8 +22,5 @@ namespace Granary.Api.Models.Dto.Users
 
         public bool IsLocked { get; set; }
         public bool EmailConfirmed { get; set; }
-
-        public string InvitationCode { get; set; } = string.Empty;
-        public List<IdentityRole> AvailableRoles { get; set; } = new List<IdentityRole>();
     }
 }

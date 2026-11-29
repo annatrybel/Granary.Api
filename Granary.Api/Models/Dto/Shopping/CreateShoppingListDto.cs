@@ -7,7 +7,5 @@ namespace Granary.Api.Models.Dto.Shopping
         [Required(ErrorMessage = "Nazwa listy jest wymagana.")]
         [StringLength(100, ErrorMessage = "Nazwa nie może przekraczać 100 znaków.")]
         public string Name { get; set; } = string.Empty;
-
-        public DateOnly? TargetDate { get; set; }
     }
 }

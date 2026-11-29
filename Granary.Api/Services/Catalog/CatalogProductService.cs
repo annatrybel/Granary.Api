@@ -389,7 +389,6 @@ namespace Granary.Api.Services.Catalog
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
 
-#pragma warning disable CA1304, CA1311, CA1862 // Translated to PostgreSQL LOWER() by EF Core
             var candidates = await _dbContext.Products
                 .AsNoTracking()
                 .Where(p => (p.CreatedByUserId == null || p.CreatedByUserId == ownerUserId)
@@ -403,7 +402,6 @@ namespace Granary.Api.Services.Catalog
                     p.CreatedByUserId
                 })
                 .ToListAsync(ct);
-#pragma warning restore CA1304, CA1311, CA1862
 
             var resolvedByNormalizedName = candidates
                 .GroupBy(p => p.Name.Trim().ToLowerInvariant(), StringComparer.Ordinal)
@@ -428,13 +426,11 @@ namespace Granary.Api.Services.Catalog
 
             if (needsFallbackCategory)
             {
-#pragma warning disable CA1304, CA1311, CA1862 // Translated to PostgreSQL LOWER() by EF Core
                 fallbackCategoryId = await _dbContext.Categories
                     .AsNoTracking()
                     .Where(c => c.Name.ToLower() == "inne")
                     .Select(c => (Guid?)c.Id)
                     .FirstOrDefaultAsync(ct)
-#pragma warning restore CA1304, CA1311, CA1862
                     ?? await _dbContext.Categories
                         .AsNoTracking()
                         .OrderBy(c => c.DisplayOrder)

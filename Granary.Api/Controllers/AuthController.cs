@@ -48,21 +48,7 @@ namespace Granary.Api.Controllers
             return HandleServiceResult(result);
         }
 
-        /// <summary>
-        /// Potwierdza adres e-mail użytkownika na podstawie tokena aktywacyjnego.
-        /// </summary>
-        /// <param name="confirmEmailDto">Adres e-mail oraz unikalny token przesłany w wiadomości.</param>
-        /// <response code="200">Konto zostało pomyślnie aktywowane.</response>
-        /// <response code="400">Token aktywacyjny jest nieprawidłowy lub wygasł.</response>
-        [HttpPost("confirm-email")]
-        [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
-        public async Task<IActionResult> ConfirmEmail([FromBody] ConfirmEmailDto confirmEmailDto)
-        {
-            var result = await _authService.ConfirmEmailAsync(confirmEmailDto);
-            return HandleServiceResult(result);
-        }
-
+       
         /// <summary>
         /// Logowanie do aplikacji użytkownika za pomocą E-maila LUB Nazwy użytkownika.
         /// </summary>

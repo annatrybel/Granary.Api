@@ -78,9 +78,7 @@ namespace Granary.Api.Services.Auth
                 return ServiceResult.Success();
             }
 
-            var baseUsername = !string.IsNullOrWhiteSpace(registerDto.Username)
-                ? registerDto.Username.Trim()
-                : cleanEmail.Split('@')[0];
+            var baseUsername = cleanEmail.Split('@')[0];
 
             var uniqueUsername = baseUsername;
             var counter = 1;
@@ -115,34 +113,7 @@ namespace Granary.Api.Services.Auth
             return ServiceResult.Success();
         }
 
-        public async Task<ServiceResult> ConfirmEmailAsync(ConfirmEmailDto confirmEmailDto)
-        {
-            if (string.IsNullOrWhiteSpace(confirmEmailDto.Email) || string.IsNullOrWhiteSpace(confirmEmailDto.Token))
-            {
-                return ServiceResult.Validation("Auth.InvalidActivationParams", "Nieprawidłowe parametry aktywacji konta.");
-            }
-
-            var user = await _userManager.FindByEmailAsync(confirmEmailDto.Email.Trim().ToLowerInvariant());
-            if (user == null)
-            {
-                return ServiceResult.Validation("Auth.InvalidActivationLink", "Nie znaleziono użytkownika lub link jest nieprawidłowy.");
-            }
-
-            if (user.EmailConfirmed)
-            {
-                return ServiceResult.Success();
-            }
-
-            var result = await _userManager.ConfirmEmailAsync(user, confirmEmailDto.Token);
-            if (!result.Succeeded)
-            {
-                return ServiceResult.Validation("Auth.InvalidActivationToken", "Link aktywacyjny jest nieprawidłowy lub wygasł. Poproś o nowy.");
-            }
-
-            _logger.LogInformation("Konto użytkownika {Email} zostało aktywowane.", user.Email);
-            return ServiceResult.Success();
-        }
-
+    
         public async Task<ServiceResult<LoginResponse>> Login(LoginDto loginDto)
         {
             var normalizedIdentifier = loginDto.Identifier?.Trim().ToLowerInvariant();
