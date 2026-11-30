@@ -9,9 +9,9 @@ public interface IAuthIdentifierRateLimiter
 
 public sealed class AuthIdentifierRateLimiter(TimeProvider timeProvider) : IAuthIdentifierRateLimiter
 {
-    private const int PermitLimit = 5;
+    private const int PermitLimit = 3;
     private const int PruneThreshold = 10_000;
-    private static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan Window = TimeSpan.FromMinutes(15);
 
     private readonly ConcurrentDictionary<string, WindowCounter> _counters = new(StringComparer.Ordinal);
 

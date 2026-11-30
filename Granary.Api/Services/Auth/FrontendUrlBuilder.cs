@@ -76,9 +76,6 @@ public class FrontendUrlBuilder : IFrontendUrlBuilder
     public string BuildPasswordResetUrl(string token, string email, string? frontendOrigin = null)
         => BuildTokenUrl("reset-password", token, email, frontendOrigin);
 
-    public string BuildConfirmEmailUrl(string token, string email, string? frontendOrigin = null)
-        => BuildTokenUrl("confirm-email", token, email, frontendOrigin);
-
     public string BuildAccountSetupUrl(string token, string email, bool isAdmin = false)
     {
         var targetOrigin = isAdmin && !string.IsNullOrWhiteSpace(_options.AdminBaseUrl)
@@ -89,6 +86,14 @@ public class FrontendUrlBuilder : IFrontendUrlBuilder
             ?? throw new InvalidOperationException("Brak poprawnego adresu bazowego frontendu w konfiguracji.");
 
         return FormatTokenUrl(baseUrl, "reset-password", token, email);
+    }
+
+    public string BuildEmailChangeConfirmUrl(Guid userId, string newEmail, string token)
+    {
+        var baseUrl = ResolveAllowedOrigin()
+            ?? throw new InvalidOperationException("Brak poprawnego adresu frontendu w konfiguracji.");
+
+        return $"{baseUrl}/confirm-email-change?userId={Uri.EscapeDataString(userId.ToString())}&newEmail={WebUtility.UrlEncode(newEmail)}&token={WebUtility.UrlEncode(token)}";
     }
 
     public string BuildPantryInvitationUrl(Guid inviterUserId)

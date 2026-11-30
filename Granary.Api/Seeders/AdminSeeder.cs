@@ -8,20 +8,17 @@ namespace Granary.Api.Seeders
         private readonly UserManager<ApplicationUser> _userManager;
         private readonly RoleManager<IdentityRole<Guid>> _roleManager;
         private readonly IConfiguration _configuration;
-        private readonly IHostEnvironment _environment;
         private readonly ILogger<AdminSeeder> _logger;
 
         public AdminSeeder(
             UserManager<ApplicationUser> userManager,
             RoleManager<IdentityRole<Guid>> roleManager,
             IConfiguration configuration,
-            IHostEnvironment environment,
             ILogger<AdminSeeder> logger)
         {
             _userManager = userManager;
             _roleManager = roleManager;
             _configuration = configuration;
-            _environment = environment;
             _logger = logger;
         }
 
@@ -54,15 +51,9 @@ namespace Granary.Api.Seeders
 
             if (configuredEmail is null || configuredPassword is null)
             {
-                if (!_environment.IsDevelopment())
-                {
-                    _logger.LogWarning(
-                        "Pominięto automatyczne tworzenie konta administratora poza środowiskiem Development: brak konfiguracji ADMIN_EMAIL / ADMIN_PASSWORD.");
-                    return;
-                }
-
-                configuredEmail ??= "admin@granary.local";
-                configuredPassword ??= "Admin123!";
+                _logger.LogWarning(
+                    "Pominięto automatyczne tworzenie konta administratora: brak konfiguracji ADMIN_EMAIL / ADMIN_PASSWORD.");
+                return;
             }
 
             var adminEmail = configuredEmail;

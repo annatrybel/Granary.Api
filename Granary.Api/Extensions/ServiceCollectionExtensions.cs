@@ -24,8 +24,10 @@ using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
+using Microsoft.Extensions.Options;
 
 namespace Granary.Api.Extensions;
 
@@ -216,6 +218,31 @@ public static class ServiceCollectionExtensions
                 options.ClientSecret = config["GOOGLE_CLIENT_SECRET"] ?? string.Empty;
             });
 
+        services.AddAuthorization(options =>
+        {
+            options.AddPolicy("DeploySecretOrAdmin", policy =>
+                policy.RequireAssertion(context =>
+                {
+                    if (context.User.Identity?.IsAuthenticated == true &&
+                        context.User.IsInRole("Administrator"))
+                    {
+                        return true;
+                    }
+
+                    if (context.Resource is not HttpContext httpContext)
+                    {
+                        return false;
+                    }
+
+                    var configuredSecret = httpContext.RequestServices
+                        .GetRequiredService<IOptions<DeploySecurityOptions>>()
+                        .Value
+                        .DeploySecret;
+
+                    return HasValidDeploySecret(httpContext.Request.Headers, configuredSecret);
+                }));
+        });
+
         return services;
     }
 
@@ -283,15 +310,23 @@ public static class ServiceCollectionExtensions
         services.AddRateLimiter(options =>
         {
             options.AddPolicy("LoginPolicy", httpContext =>
-                RateLimitPartition.GetFixedWindowLimiter(
-                    partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? httpContext.Request.Headers.Host.ToString(),
+            {
+                var ip = httpContext.Connection.RemoteIpAddress?.ToString()
+                    ?? httpContext.Request.Headers.Host.ToString();
+                var path = (httpContext.Request.Path.Value ?? string.Empty)
+                    .TrimEnd('/')
+                    .ToLowerInvariant();
+
+                return RateLimitPartition.GetFixedWindowLimiter(
+                    partitionKey: $"{ip}:{path}",
                     factory: _ => new FixedWindowRateLimiterOptions
                     {
                         AutoReplenishment = true,
                         Window = TimeSpan.FromMinutes(1),
-                        PermitLimit = 5,
+                        PermitLimit = 15,
                         QueueLimit = 0
-                    }));
+                    });
+            });
 
             options.AddPolicy("OutboundEmailPolicy", httpContext =>
             {
@@ -358,6 +393,7 @@ public static class ServiceCollectionExtensions
         // Serwisy domenowe
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IAccountCleanupService, AccountCleanupService>();
         services.AddScoped<IUserManagementService, UserManagementService>();
         services.AddScoped<IEmailService, EmailService>();
         services.AddScoped<IEmailSender, EmailSender>();
@@ -371,6 +407,7 @@ public static class ServiceCollectionExtensions
 
         // Lokalizacja & Serwisy AI
         services.AddScoped<ILocalizationService, LocalizationService>();
+        services.AddScoped<IAiTranslationService, AiTranslationService>();
         services.AddGroqHttpClient();
         services.AddPollinationsHttpClient();
         services.AddScoped<IAiImageService, AiImageService>();
@@ -471,6 +508,25 @@ public static class ServiceCollectionExtensions
             client.BaseAddress = new Uri("https://image.pollinations.ai/");
             client.Timeout = TimeSpan.FromSeconds(45);
         });
+
+    private static bool HasValidDeploySecret(IHeaderDictionary headers, string? configuredSecret)
+    {
+        if (string.IsNullOrWhiteSpace(configuredSecret) ||
+            !headers.TryGetValue("X-Deploy-Secret", out var headerValues))
+        {
+            return false;
+        }
+
+        var providedSecret = headerValues.FirstOrDefault();
+        if (string.IsNullOrEmpty(providedSecret))
+        {
+            return false;
+        }
+
+        var expectedBytes = Encoding.UTF8.GetBytes(configuredSecret);
+        var providedBytes = Encoding.UTF8.GetBytes(providedSecret);
+        return CryptographicOperations.FixedTimeEquals(expectedBytes, providedBytes);
+    }
 
     private static string? FirstNonWhiteSpace(params string?[] candidates)
     {

@@ -1,3 +1,4 @@
+using Granary.Api.Services.Auth;
 using Granary.Api.Services.Notifications;
 
 namespace Granary.Api.Jobs;
@@ -56,10 +57,26 @@ public class ExpiryNotificationWorker : BackgroundService
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
             // Graceful shutdown
+            return;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Błąd podczas sprawdzania ważności produktów.");
+        }
+
+        try
+        {
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var cleanupService = scope.ServiceProvider.GetRequiredService<IAccountCleanupService>();
+            await cleanupService.CleanupAsync(stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Graceful shutdown
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Błąd podczas okresowego czyszczenia nieaktywowanych kont i starych tokenów.");
         }
     }
 }
