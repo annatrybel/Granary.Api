@@ -39,7 +39,7 @@ public sealed class CreateCustomRecipeTests(GranaryApiFactory factory) : Integra
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var dto = JsonElement.Parse(await response.Content.ReadAsStringAsync());
         Assert.True(dto.GetProperty("isCustom").GetBoolean());
-        Assert.True(dto.GetProperty("isFavorite").GetBoolean());
+        Assert.False(dto.GetProperty("isFavorite").GetBoolean());
         var ingredient = Assert.Single(dto.GetProperty("ingredients").EnumerateArray());
         Assert.Equal(250m, ingredient.GetProperty("quantity").GetDecimal());
         Assert.Equal("g", ingredient.GetProperty("unit").GetString());

@@ -113,4 +113,44 @@ public sealed class UpdatePantryItemTests(GranaryApiFactory factory) : Integrati
             HttpStatusCode.Unauthorized,
             "Auth.Unauthorized");
     }
+
+    /// <summary>
+    /// Edycja nazwy produktu własnego (customowego) aktualizuje nazwę w katalogu właściciela, a dla produktu globalnego nazwa pozostaje nienaruszona.
+    /// </summary>
+    [Fact]
+    public async Task UpdatePantryItem_CustomProductRenameUpdatesNameAndGlobalProductRemainsUnchanged_Return200()
+    {
+        // Arrange
+        var (client, user) = await CreateUserClientAsync();
+        var categoryId = await Data.GetCategoryIdAsync();
+        var customProduct = await Data.CreateProductAsync(categoryId, name: "Stara nazwa", createdByUserId: user.Id);
+        var globalProduct = await Data.CreateProductAsync(categoryId, name: "Globalne Mleko", createdByUserId: null);
+        var customItem = await Data.CreatePantryItemAsync(user.Id, customProduct.Id);
+        var globalItem = await Data.CreatePantryItemAsync(user.Id, globalProduct.Id);
+
+        // Act
+        using var customResp = await client.PutAsJsonAsync($"/api/pantry/items/{customItem.Id}", new
+        {
+            quantity = 2m,
+            location = "Fridge",
+            expirationDate = "2031-08-01",
+            customProductName = "Nowa nazwa własna"
+        });
+        using var globalResp = await client.PutAsJsonAsync($"/api/pantry/items/{globalItem.Id}", new
+        {
+            quantity = 2m,
+            location = "Fridge",
+            expirationDate = "2031-08-01",
+            customProductName = "Próba nadpisania globalnego"
+        });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, customResp.StatusCode);
+        var customDto = JsonElement.Parse(await customResp.Content.ReadAsStringAsync());
+        Assert.Equal("Nowa nazwa własna", customDto.GetProperty("productName").GetString());
+
+        Assert.Equal(HttpStatusCode.OK, globalResp.StatusCode);
+        var globalDto = JsonElement.Parse(await globalResp.Content.ReadAsStringAsync());
+        Assert.Equal("Globalne Mleko", globalDto.GetProperty("productName").GetString());
+    }
 }

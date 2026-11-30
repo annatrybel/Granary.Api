@@ -13,15 +13,17 @@ namespace Granary.Api.IntegrationTests.Tests.Infrastructure;
 public sealed class AdminSeederSecurityTests(GranaryApiFactory factory) : IntegrationTestBase(factory)
 {
     /// <summary>
-    /// Poza środowiskiem Development brak zmiennych ADMIN_EMAIL/ADMIN_PASSWORD nie może tworzyć domyślnego konta admin@granary.local.
+    /// Brak zmiennych ADMIN_EMAIL/ADMIN_PASSWORD nie może tworzyć zahardkodowanego konta admin@granary.local ani na produkcji, ani w środowisku Development.
     /// </summary>
-    [Fact]
-    public async Task AdminSeeder_NonDevelopmentWithoutAdminEnv_SkipsDefaultFallback()
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Development")]
+    public async Task AdminSeeder_WithoutAdminEnv_SkipsDefaultFallback(string environmentName)
     {
         // Arrange
-        await using var prodFactory = Factory
-            .WithWebHostBuilder(b => b.UseEnvironment(Environments.Production));
-        await using var scope = prodFactory.Services.CreateAsyncScope();
+        await using var envFactory = Factory
+            .WithWebHostBuilder(b => b.UseEnvironment(environmentName));
+        await using var scope = envFactory.Services.CreateAsyncScope();
         var seeder = scope.ServiceProvider.GetRequiredService<AdminSeeder>();
 
         // Act

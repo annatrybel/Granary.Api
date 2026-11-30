@@ -50,7 +50,7 @@ public sealed class CustomRecipesCrudTests(GranaryApiFactory factory) : Integrat
 
         using var favResp = await client.PostAsync($"/api/recipes/{recipeId}/favorite", null);
         Assert.Equal(HttpStatusCode.OK, favResp.StatusCode);
-        Assert.False(await favResp.Content.ReadFromJsonAsync<bool>());
+        Assert.True(await favResp.Content.ReadFromJsonAsync<bool>());
 
         using var updateResp = await client.PutAsJsonAsync($"/api/recipes/{recipeId}", new
         {

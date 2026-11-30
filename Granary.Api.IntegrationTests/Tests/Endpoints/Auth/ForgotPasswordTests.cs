@@ -29,6 +29,31 @@ public sealed class ForgotPasswordTests(GranaryApiFactory factory) : Integration
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var sent = Assert.Single(Factory.EmailSender.SentEmails, m => m.To == user.Email);
         Assert.Contains("https://admin.granary.test/reset-password?", sent.HtmlBody, StringComparison.Ordinal);
+        Assert.Contains("24 godziny", sent.HtmlBody, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Dla nieaktywowanego konta żądanie resetu hasła wysyła wiadomość aktywacyjną z linkiem ustawienia hasła.
+    /// </summary>
+    [Fact]
+    public async Task ForgotPassword_UnconfirmedUser_SendsActivationEmailAndReturn200()
+    {
+        // Arrange
+        var (_, user) = await Data.CreateUserAsync(emailConfirmed: false);
+        using var client = CreateAnonymousClient();
+
+        // Act
+        using var response = await client.PostAsJsonAsync("/api/authentication/forgot-password", new
+        {
+            email = user.Email,
+            frontendOrigin = "https://app.granary.test"
+        });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var sent = Assert.Single(Factory.EmailSender.SentEmails, m => m.To == user.Email);
+        Assert.Contains("Aktywuj swoje konto", sent.Subject, StringComparison.Ordinal);
+        Assert.Contains("https://app.granary.test/reset-password?", sent.HtmlBody, StringComparison.Ordinal);
     }
 
     /// <summary>

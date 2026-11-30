@@ -13,47 +13,60 @@ namespace Granary.Api.IntegrationTests.Tests.E2e;
 public sealed class AuthSessionRevocationE2eTests(GranaryApiFactory factory) : IntegrationTestBase(factory)
 {
     /// <summary>
-    /// Wylogowanie, reset hasła oraz zmiana roli administratora natychmiast unieważniają dotychczasowy Access Token (401) i Refresh Token (400).
+    /// Odwołanie tokenu na jednym urządzeniu unieważnia wskazany Refresh Token, natomiast reset hasła i degradacja roli administratora natychmiast unieważniają dotychczasowy Access Token (401) i wszystkie Refresh Tokeny (400).
     /// </summary>
     [Fact]
-    public async Task SessionRevocation_LogoutPasswordResetAndRoleDemotion_ImmediatelyInvalidateJwtAndRefreshToken()
+    public async Task SessionRevocation_RevokeTokenPasswordResetAndRoleDemotion_InvalidateExpectedTokens()
     {
-        // Arrange — 1. Logout flow via real HTTP login
+        // Arrange — 1. Single-device logout via revoke-token (second device remains active)
         const string password = "StrongPassword123!";
         var user = await Data.CreatePasswordUserAsync(password, role: "User");
         using var loginClient = CreateAnonymousClient();
-        using var loginResp = await loginClient.PostAsJsonAsync("/api/authentication/login", new
+        using var device1LoginResp = await loginClient.PostAsJsonAsync("/api/authentication/login", new
         {
             identifier = user.Email,
             password
         });
-        Assert.Equal(HttpStatusCode.OK, loginResp.StatusCode);
-        using var loginJson = JsonDocument.Parse(await loginResp.Content.ReadAsStringAsync());
-        var accessToken1 = loginJson.RootElement.GetProperty("token").GetString()!;
-        var refreshToken1 = loginJson.RootElement.GetProperty("refreshToken").GetString()!;
+        Assert.Equal(HttpStatusCode.OK, device1LoginResp.StatusCode);
+        using var device1Json = JsonDocument.Parse(await device1LoginResp.Content.ReadAsStringAsync());
+        var device1Refresh = device1Json.RootElement.GetProperty("refreshToken").GetString()!;
 
-        using var authedClient1 = CreateAnonymousClient();
-        authedClient1.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", accessToken1);
-        using var profileBeforeLogout = await authedClient1.GetAsync("/api/profile/me");
-        Assert.Equal(HttpStatusCode.OK, profileBeforeLogout.StatusCode);
-
-        // Act — Logout
-        using var logoutResp = await authedClient1.PostAsync("/api/authentication/logout", content: null);
-        Assert.Equal(HttpStatusCode.OK, logoutResp.StatusCode);
-
-        // Assert — Pre-logout JWT -> 401, pre-logout RefreshToken -> 400
-        using var profileAfterLogout = await authedClient1.GetAsync("/api/profile/me");
-        using var _ = await ProblemDetailsAssert.ReadAndAssertAsync(
-            profileAfterLogout,
-            HttpStatusCode.Unauthorized,
-            "Auth.Unauthorized");
-
-        using var refreshAfterLogout = await loginClient.PostAsJsonAsync("/api/authentication/refresh-token", new
+        using var device2LoginResp = await loginClient.PostAsJsonAsync("/api/authentication/login", new
         {
-            refreshToken = refreshToken1
+            identifier = user.Email,
+            password
         });
-        using var __ = await ProblemDetailsAssert.ReadAndAssertAsync(
-            refreshAfterLogout,
+        Assert.Equal(HttpStatusCode.OK, device2LoginResp.StatusCode);
+        using var device2Json = JsonDocument.Parse(await device2LoginResp.Content.ReadAsStringAsync());
+        var device2Access = device2Json.RootElement.GetProperty("token").GetString()!;
+        var device2Refresh = device2Json.RootElement.GetProperty("refreshToken").GetString()!;
+
+        // Act — Revoke device 1 refresh token
+        using var revokeResp = await loginClient.PostAsJsonAsync("/api/authentication/revoke-token", new
+        {
+            refreshToken = device1Refresh
+        });
+
+        // Assert — Device 2 stays authorized; refreshing device 2 succeeds; reusing device 1 token triggers reuse detection
+        Assert.Equal(HttpStatusCode.OK, revokeResp.StatusCode);
+
+        using var device2Client = CreateAnonymousClient();
+        device2Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", device2Access);
+        using var device2Profile = await device2Client.GetAsync("/api/profile/me");
+        Assert.Equal(HttpStatusCode.OK, device2Profile.StatusCode);
+
+        using var device2RefreshResp = await loginClient.PostAsJsonAsync("/api/authentication/refresh-token", new
+        {
+            refreshToken = device2Refresh
+        });
+        Assert.Equal(HttpStatusCode.OK, device2RefreshResp.StatusCode);
+
+        using var revokedRefreshResp = await loginClient.PostAsJsonAsync("/api/authentication/refresh-token", new
+        {
+            refreshToken = device1Refresh
+        });
+        using var _ = await ProblemDetailsAssert.ReadAndAssertAsync(
+            revokedRefreshResp,
             HttpStatusCode.BadRequest,
             "Auth.RefreshTokenReused");
 
