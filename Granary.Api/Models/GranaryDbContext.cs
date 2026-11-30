@@ -37,6 +37,10 @@ namespace Granary.Api.Models
         {
             base.OnModelCreating(builder);
 
+            builder.Entity<ApplicationUser>()
+                .Property(u => u.CreatedAtUtc)
+                .HasDefaultValueSql("NOW()");
+
             builder.HasPostgresExtension("pg_trgm");
 
             // Indeksy trigramowe przyspieszają wyszukiwanie "zawiera" (ILIKE '%tekst%'),

@@ -8,6 +8,7 @@ namespace Granary.Api.Models.DatabaseModels
         public bool DarkMode { get; set; }
         public string Language { get; set; } = "pl";
         public bool ExpiryNotifications { get; set; } = true;
+        public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
         public Guid? DietId { get; set; }
         public Diet? Diet { get; set; }
 
