@@ -22,6 +22,7 @@ public interface ILocalizationService
         SyncTranslationsPayloadDto payload,
         CancellationToken ct = default);
 
-    Task<ServiceResult<AiTranslationSyncResultDto>> SyncMissingTranslationsWithAiAsync(
-        CancellationToken ct = default);
+    Task<ResolvedLanguage?> GetDefaultLanguageAsync(CancellationToken ct = default);
+
+    Task InvalidateUiDictionariesAsync(CancellationToken ct = default);
 }

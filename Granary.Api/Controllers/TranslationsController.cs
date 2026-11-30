@@ -1,5 +1,5 @@
-using Granary.Api.Filters;
 using Granary.Api.Models.Dto.Translations;
+using Granary.Api.Services.Ai;
 using Granary.Api.Services.Localization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -11,10 +11,14 @@ namespace Granary.Api.Controllers
     public class TranslationsController : GranaryBaseController
     {
         private readonly ILocalizationService _localizationService;
+        private readonly IAiTranslationService _aiTranslationService;
 
-        public TranslationsController(ILocalizationService localizationService)
+        public TranslationsController(
+            ILocalizationService localizationService,
+            IAiTranslationService aiTranslationService)
         {
             _localizationService = localizationService;
+            _aiTranslationService = aiTranslationService;
         }
 
         /// <summary>
@@ -40,7 +44,7 @@ namespace Granary.Api.Controllers
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
         public async Task<IActionResult> SyncTranslations(CancellationToken ct)
         {
-            var result = await _localizationService.SyncMissingTranslationsWithAiAsync(ct);
+            var result = await _aiTranslationService.SyncMissingTranslationsWithAiAsync(ct);
             return HandleServiceResult(result);
         }
 
@@ -48,7 +52,7 @@ namespace Granary.Api.Controllers
         /// Synchronizuje bazowe klucze UI z pipeline'u frontendowego lub przez Administratora.
         /// Wymaga poprawnego nagłówka X-Deploy-Secret lub tokenu JWT z rolą Administrator.
         /// </summary>
-        [TypeFilter(typeof(DeploySecretOrAdminFilter))]
+        [Authorize(Policy = "DeploySecretOrAdmin")]
         [HttpPost("sync-catalog")]
         [ProducesResponseType(typeof(SyncTranslationsResultDto), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]

@@ -53,19 +53,59 @@ namespace Granary.Api.Services.Recipes
             var pageSize = filter.PageSize < 1 ? 20 : Math.Clamp(filter.PageSize, 1, 100);
 
             var targetLangId = (await _localizationService.ResolveLanguageAsync(filter.Lang, ct)).Id;
+            var targetProductIds = ParseProductIds(filter.Items);
+            var recipesQuery = BuildFilteredRecipesQuery(userId, filter, targetProductIds);
 
-            var today = DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime);
-            var expiringThreshold = today.AddDays(3);
+            var totalCount = await recipesQuery.CountAsync(ct);
+            if (totalCount == 0)
+            {
+                return ServiceResult<PagedResult<RecipeMatchDto>>.Success(new PagedResult<RecipeMatchDto>
+                {
+                    Items = [],
+                    TotalCount = 0,
+                    Page = page,
+                    PageSize = pageSize
+                });
+            }
 
-            var targetProductIds = !string.IsNullOrWhiteSpace(filter.Items)
-                ? filter.Items.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            var pagedScores = await FetchPagedScoredRecipesAsync(
+                recipesQuery, userId, targetLangId, targetProductIds, filter.SortBy, page, pageSize, ct);
+
+            if (pagedScores.Count == 0)
+            {
+                return ServiceResult<PagedResult<RecipeMatchDto>>.Success(new PagedResult<RecipeMatchDto>
+                {
+                    Items = [],
+                    TotalCount = totalCount,
+                    Page = page,
+                    PageSize = pageSize
+                });
+            }
+
+            var items = await BuildRecipeMatchDtosAsync(pagedScores, userId, targetLangId, targetProductIds, ct);
+
+            return ServiceResult<PagedResult<RecipeMatchDto>>.Success(new PagedResult<RecipeMatchDto>
+            {
+                Items = items,
+                TotalCount = totalCount,
+                Page = page,
+                PageSize = pageSize
+            });
+        }
+
+        private static HashSet<Guid> ParseProductIds(string? rawItems)
+            => string.IsNullOrWhiteSpace(rawItems)
+                ? []
+                : rawItems.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .Select(s => Guid.TryParse(s, out var id) ? id : Guid.Empty)
                     .Where(id => id != Guid.Empty)
-                    .ToHashSet()
-                : [];
-            var targetProductIdList = targetProductIds.ToList();
-            var hasSelectedItemsFilter = targetProductIdList.Count > 0;
+                    .ToHashSet();
 
+        private IQueryable<Recipe> BuildFilteredRecipesQuery(
+            Guid userId,
+            RecipeFilterQueryDto filter,
+            HashSet<Guid> targetProductIds)
+        {
             var recipesQuery = _context.Recipes
                 .AsNoTracking()
                 .Where(r => r.CreatedByUserId == null || r.CreatedByUserId == userId);
@@ -76,9 +116,10 @@ namespace Granary.Api.Services.Recipes
                 recipesQuery = recipesQuery.Where(r => r.RecipeDiets.Any(rd => rd.DietId == dietId));
             }
 
-            if (hasSelectedItemsFilter)
+            if (targetProductIds.Count > 0)
             {
-                recipesQuery = recipesQuery.Where(r => r.Ingredients.Any(i => targetProductIdList.Contains(i.ProductId)));
+                var targetList = targetProductIds.ToList();
+                recipesQuery = recipesQuery.Where(r => r.Ingredients.Any(i => targetList.Contains(i.ProductId)));
             }
 
             var scope = filter.Scope?.Trim().ToLowerInvariant();
@@ -97,74 +138,79 @@ namespace Granary.Api.Services.Recipes
                 recipesQuery = recipesQuery.Where(r => r.PrepTimeMinutes <= maxTime);
             }
 
-            var totalCount = await recipesQuery.CountAsync(ct);
-            if (totalCount == 0)
-            {
-                return ServiceResult<PagedResult<RecipeMatchDto>>.Success(new PagedResult<RecipeMatchDto>
-                {
-                    Items = [],
-                    TotalCount = 0,
-                    Page = page,
-                    PageSize = pageSize
-                });
-            }
+            return recipesQuery;
+        }
 
-            var scoredQuery = recipesQuery.Select(r => new
-            {
-                r.Id,
-                DisplayTitle = r.Translations
-                    .Where(t => t.LanguageId == targetLangId)
-                    .Select(t => t.Title)
-                    .FirstOrDefault() ?? r.Title,
-                r.ImageUrl,
-                r.PrepTimeMinutes,
-                r.Servings,
-                r.Calories,
-                IsCustom = r.CreatedByUserId == userId,
-                RequiredCount = r.Ingredients.Count(i => !i.IsOptional && !i.Product.Category.IsPantryStaple),
-                OwnedCount = r.Ingredients.Count(i =>
-                    !i.IsOptional &&
-                    !i.Product.Category.IsPantryStaple &&
-                    _context.PantryItems.Any(pi =>
-                        pi.UserId == userId &&
-                        pi.Status == PantryItemStatus.Active &&
-                        pi.ProductId == i.ProductId)),
-                ExpiringSavedCount = r.Ingredients.Count(i =>
-                    !i.IsOptional &&
-                    !i.Product.Category.IsPantryStaple &&
-                    _context.PantryItems.Any(pi =>
-                        pi.UserId == userId &&
-                        pi.Status == PantryItemStatus.Active &&
-                        pi.ProductId == i.ProductId &&
-                        pi.ExpirationDate <= expiringThreshold)),
-                SelectedUsedCount = hasSelectedItemsFilter
-                    ? r.Ingredients.Count(i =>
+        private async Task<List<ScoredRecipeRow>> FetchPagedScoredRecipesAsync(
+            IQueryable<Recipe> recipesQuery,
+            Guid userId,
+            Guid targetLangId,
+            HashSet<Guid> targetProductIds,
+            string? sortByRaw,
+            int page,
+            int pageSize,
+            CancellationToken ct)
+        {
+            var expiringThreshold = DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime).AddDays(3);
+            var targetProductIdList = targetProductIds.ToList();
+            var hasSelectedItemsFilter = targetProductIdList.Count > 0;
+
+            var rankedQuery = recipesQuery
+                .Select(r => new
+                {
+                    r.Id,
+                    DisplayTitle = r.Translations
+                        .Where(t => t.LanguageId == targetLangId)
+                        .Select(t => t.Title)
+                        .FirstOrDefault() ?? r.Title,
+                    r.ImageUrl,
+                    r.PrepTimeMinutes,
+                    r.Servings,
+                    r.Calories,
+                    IsCustom = r.CreatedByUserId == userId,
+                    RequiredCount = r.Ingredients.Count(i => !i.IsOptional && !i.Product.Category.IsPantryStaple),
+                    OwnedCount = r.Ingredients.Count(i =>
                         !i.IsOptional &&
                         !i.Product.Category.IsPantryStaple &&
-                        targetProductIdList.Contains(i.ProductId))
-                    : 0
-            });
+                        _context.PantryItems.Any(pi =>
+                            pi.UserId == userId &&
+                            pi.Status == PantryItemStatus.Active &&
+                            pi.ProductId == i.ProductId)),
+                    ExpiringSavedCount = r.Ingredients.Count(i =>
+                        !i.IsOptional &&
+                        !i.Product.Category.IsPantryStaple &&
+                        _context.PantryItems.Any(pi =>
+                            pi.UserId == userId &&
+                            pi.Status == PantryItemStatus.Active &&
+                            pi.ProductId == i.ProductId &&
+                            pi.ExpirationDate <= expiringThreshold)),
+                    SelectedUsedCount = hasSelectedItemsFilter
+                        ? r.Ingredients.Count(i =>
+                            !i.IsOptional &&
+                            !i.Product.Category.IsPantryStaple &&
+                            targetProductIdList.Contains(i.ProductId))
+                        : 0
+                })
+                .Select(x => new ScoredRecipeRow
+                {
+                    Id = x.Id,
+                    DisplayTitle = x.DisplayTitle,
+                    ImageUrl = x.ImageUrl,
+                    PrepTimeMinutes = x.PrepTimeMinutes,
+                    Servings = x.Servings,
+                    Calories = x.Calories,
+                    IsCustom = x.IsCustom,
+                    RequiredCount = x.RequiredCount,
+                    OwnedCount = x.OwnedCount,
+                    ExpiringSavedCount = x.ExpiringSavedCount,
+                    SelectedUsedCount = x.SelectedUsedCount,
+                    CanBeCookedNow = x.RequiredCount == x.OwnedCount,
+                    MatchPercentage = x.RequiredCount == 0
+                        ? 100
+                        : (int)Math.Round(x.OwnedCount * 100.0 / x.RequiredCount)
+                });
 
-            var rankedQuery = scoredQuery.Select(x => new
-            {
-                x.Id,
-                x.DisplayTitle,
-                x.ImageUrl,
-                x.PrepTimeMinutes,
-                x.Servings,
-                x.Calories,
-                x.IsCustom,
-                x.RequiredCount,
-                x.OwnedCount,
-                x.ExpiringSavedCount,
-                x.SelectedUsedCount,
-                CanBeCookedNow = x.RequiredCount == x.OwnedCount,
-                MatchPercentage = x.RequiredCount == 0
-                    ? 100
-                    : (int)Math.Round(x.OwnedCount * 100.0 / x.RequiredCount)
-            });
-
-            var sortBy = filter.SortBy?.Trim().ToLowerInvariant();
+            var sortBy = sortByRaw?.Trim().ToLowerInvariant();
             var orderedQuery = hasSelectedItemsFilter
                 ? rankedQuery
                     .OrderByDescending(x => x.SelectedUsedCount)
@@ -191,22 +237,19 @@ namespace Granary.Api.Services.Recipes
                         .ThenBy(x => x.Id)
                 };
 
-            var pagedScores = await orderedQuery
+            return await orderedQuery
                 .Skip((page - 1) * pageSize)
                 .Take(pageSize)
                 .ToListAsync(ct);
+        }
 
-            if (pagedScores.Count == 0)
-            {
-                return ServiceResult<PagedResult<RecipeMatchDto>>.Success(new PagedResult<RecipeMatchDto>
-                {
-                    Items = [],
-                    TotalCount = totalCount,
-                    Page = page,
-                    PageSize = pageSize
-                });
-            }
-
+        private async Task<List<RecipeMatchDto>> BuildRecipeMatchDtosAsync(
+            List<ScoredRecipeRow> pagedScores,
+            Guid userId,
+            Guid targetLangId,
+            HashSet<Guid> targetProductIds,
+            CancellationToken ct)
+        {
             var pagedIds = pagedScores.Select(x => x.Id).ToList();
 
             var pagedIngredients = await _context.RecipeIngredients
@@ -310,13 +353,24 @@ namespace Granary.Api.Services.Recipes
                 });
             }
 
-            return ServiceResult<PagedResult<RecipeMatchDto>>.Success(new PagedResult<RecipeMatchDto>
-            {
-                Items = items,
-                TotalCount = totalCount,
-                Page = page,
-                PageSize = pageSize
-            });
+            return items;
+        }
+
+        private sealed class ScoredRecipeRow
+        {
+            public Guid Id { get; init; }
+            public string DisplayTitle { get; init; } = string.Empty;
+            public string? ImageUrl { get; init; }
+            public int PrepTimeMinutes { get; init; }
+            public int Servings { get; init; }
+            public int? Calories { get; init; }
+            public bool IsCustom { get; init; }
+            public int RequiredCount { get; init; }
+            public int OwnedCount { get; init; }
+            public int ExpiringSavedCount { get; init; }
+            public int SelectedUsedCount { get; init; }
+            public bool CanBeCookedNow { get; init; }
+            public int MatchPercentage { get; init; }
         }
 
         public async Task<ServiceResult<RecipeDetailDto>> GetByIdAsync(

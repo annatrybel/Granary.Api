@@ -23,6 +23,7 @@ namespace Granary.Api.Services.Profile
         private readonly ILogger<ProfileService> _logger;
         private readonly GranaryDbContext _dbContext;
         private readonly IFrontendUrlBuilder _frontendUrlBuilder;
+        private readonly TimeProvider _timeProvider;
 
         public ProfileService(
             UserManager<ApplicationUser> userManager,
@@ -31,7 +32,8 @@ namespace Granary.Api.Services.Profile
             ILocalizationService localizationService,
             ILogger<ProfileService> logger,
             GranaryDbContext dbContext,
-            IFrontendUrlBuilder frontendUrlBuilder)
+            IFrontendUrlBuilder frontendUrlBuilder,
+            TimeProvider timeProvider)
         {
             _userManager = userManager;
             _fileStorageService = fileStorageService;
@@ -40,6 +42,7 @@ namespace Granary.Api.Services.Profile
             _logger = logger;
             _dbContext = dbContext;
             _frontendUrlBuilder = frontendUrlBuilder;
+            _timeProvider = timeProvider;
         }
 
         public async Task<ServiceResult<UserProfileDto>> GetProfileAsync(Guid userId, CancellationToken ct = default)
@@ -82,6 +85,7 @@ namespace Granary.Api.Services.Profile
                 DarkMode = user.DarkMode,
                 Language = user.Language,
                 ExpiryNotifications = user.ExpiryNotifications,
+                HasPassword = !string.IsNullOrEmpty(user.PasswordHash),
                 DietId = user.DietId,
                 Diet = dietDto
             });
@@ -92,22 +96,71 @@ namespace Granary.Api.Services.Profile
             UpdateProfileCommand command,
             CancellationToken ct = default)
         {
-            var result = await UpdateUserProfileCoreAsync(
-                userId,
-                new ProfilePatch(
-                    Username: command.Username,
-                    Diet: command.Diet,
-                    Avatar: command.Avatar),
-                ct);
-
-            if (result.IsFailure)
+            var user = await _userManager.FindByIdAsync(userId.ToString());
+            if (user == null)
             {
-                return ServiceResult<UpdateProfileResponseDto>.Failure(result.Error);
+                return ServiceResult<UpdateProfileResponseDto>.NotFound("User.NotFound", "Nie znaleziono użytkownika.");
+            }
+
+            if (command.Avatar is { Length: 0 })
+            {
+                return ServiceResult<UpdateProfileResponseDto>.Validation("Profile.AvatarEmpty", "Przesłany plik awatara jest pusty.");
+            }
+
+            if (command.Diet is { IsSpecified: true, DietId: { } targetDietId })
+            {
+                var dietExists = await _dbContext.Diets.AnyAsync(d => d.Id == targetDietId, ct);
+                if (!dietExists)
+                {
+                    return ServiceResult<UpdateProfileResponseDto>.NotFound("Diet.NotFound", "Wybrana dieta nie istnieje w słowniku.");
+                }
+            }
+
+            var usernameError = await ValidateAndApplyUsernameAsync(user, command.Username);
+            if (usernameError is not null)
+            {
+                return ServiceResult<UpdateProfileResponseDto>.Failure(usernameError);
+            }
+
+            string? previousAvatarUrl = null;
+            string? newAvatarUrl = null;
+            if (command.Avatar is not null)
+            {
+                var uploadResult = await ValidateAndUploadAvatarAsync(command.Avatar, ct);
+                if (uploadResult.IsFailure)
+                {
+                    return ServiceResult<UpdateProfileResponseDto>.Failure(uploadResult.Error);
+                }
+
+                previousAvatarUrl = user.AvatarUrl;
+                newAvatarUrl = uploadResult.Data;
+                user.AvatarUrl = newAvatarUrl;
+            }
+
+            if (command.Diet.IsSpecified)
+            {
+                user.DietId = command.Diet.DietId;
+            }
+
+            var updateResult = await _userManager.UpdateAsync(user);
+            if (!updateResult.Succeeded)
+            {
+                if (!string.IsNullOrWhiteSpace(newAvatarUrl))
+                {
+                    await _fileStorageService.DeleteFileAsync(newAvatarUrl, ct);
+                }
+
+                return ServiceResult<UpdateProfileResponseDto>.Failure(CommonErrors.UpdateFailed("Profile", userId));
+            }
+
+            if (newAvatarUrl is not null && _fileStorageService.IsManagedUrl(previousAvatarUrl))
+            {
+                await _fileStorageService.DeleteFileAsync(previousAvatarUrl, ct);
             }
 
             _logger.LogInformation("Zaktualizowano profil użytkownika {UserId}", userId);
             return ServiceResult<UpdateProfileResponseDto>.Success(
-                new UpdateProfileResponseDto(result.Data.AvatarUrl, result.Data.UserName));
+                new UpdateProfileResponseDto(user.AvatarUrl, user.UserName));
         }
 
         public async Task<ServiceResult<bool>> UpdateDarkModeAsync(
@@ -115,14 +168,18 @@ namespace Granary.Api.Services.Profile
             bool darkMode,
             CancellationToken ct = default)
         {
-            var result = await UpdateUserProfileCoreAsync(
-                userId,
-                new ProfilePatch(DarkMode: darkMode),
-                ct);
+            var user = await _userManager.FindByIdAsync(userId.ToString());
+            if (user == null)
+            {
+                return ServiceResult<bool>.NotFound("User.NotFound", "Nie znaleziono użytkownika.");
+            }
 
-            return result.IsSuccess
+            user.DarkMode = darkMode;
+            var updateResult = await _userManager.UpdateAsync(user);
+
+            return updateResult.Succeeded
                 ? ServiceResult<bool>.Success(true)
-                : ServiceResult<bool>.Failure(result.Error);
+                : ServiceResult<bool>.Failure(CommonErrors.UpdateFailed("Profile", userId));
         }
 
         public async Task<ServiceResult<bool>> UpdateLanguageAsync(
@@ -130,14 +187,31 @@ namespace Granary.Api.Services.Profile
             string language,
             CancellationToken ct = default)
         {
-            var result = await UpdateUserProfileCoreAsync(
-                userId,
-                new ProfilePatch(Language: language ?? string.Empty),
-                ct);
+            var user = await _userManager.FindByIdAsync(userId.ToString());
+            if (user == null)
+            {
+                return ServiceResult<bool>.NotFound("User.NotFound", "Nie znaleziono użytkownika.");
+            }
 
-            return result.IsSuccess
+            if (string.IsNullOrWhiteSpace(language))
+            {
+                return ServiceResult<bool>.Validation("Profile.LanguageRequired", "Kod języka jest wymagany.");
+            }
+
+            var matchedLang = await _localizationService.TryResolveActiveLanguageAsync(language, ct);
+            if (matchedLang is null)
+            {
+                return ServiceResult<bool>.Validation(
+                    "Profile.UnsupportedLanguage",
+                    "Wybrany język nie jest obsługiwany lub jest nieaktywny.");
+            }
+
+            user.Language = matchedLang.Code;
+            var updateResult = await _userManager.UpdateAsync(user);
+
+            return updateResult.Succeeded
                 ? ServiceResult<bool>.Success(true)
-                : ServiceResult<bool>.Failure(result.Error);
+                : ServiceResult<bool>.Failure(CommonErrors.UpdateFailed("Profile", userId));
         }
 
         public async Task<ServiceResult<bool>> UpdateDietaryPreferenceAsync(
@@ -145,14 +219,27 @@ namespace Granary.Api.Services.Profile
             Guid? dietId,
             CancellationToken ct = default)
         {
-            var result = await UpdateUserProfileCoreAsync(
-                userId,
-                new ProfilePatch(Diet: OptionalDietPatch.Set(dietId)),
-                ct);
+            var user = await _userManager.FindByIdAsync(userId.ToString());
+            if (user == null)
+            {
+                return ServiceResult<bool>.NotFound("User.NotFound", "Nie znaleziono użytkownika.");
+            }
 
-            return result.IsSuccess
+            if (dietId.HasValue)
+            {
+                var dietExists = await _dbContext.Diets.AnyAsync(d => d.Id == dietId.Value, ct);
+                if (!dietExists)
+                {
+                    return ServiceResult<bool>.NotFound("Diet.NotFound", "Wybrana dieta nie istnieje w słowniku.");
+                }
+            }
+
+            user.DietId = dietId;
+            var updateResult = await _userManager.UpdateAsync(user);
+
+            return updateResult.Succeeded
                 ? ServiceResult<bool>.Success(true)
-                : ServiceResult<bool>.Failure(result.Error);
+                : ServiceResult<bool>.Failure(CommonErrors.UpdateFailed("Profile", userId));
         }
 
         public async Task<ServiceResult<bool>> SendInvitationAsync(
@@ -203,146 +290,161 @@ namespace Granary.Api.Services.Profile
                 : ServiceResult<bool>.Failure(result.Error);
         }
 
-        private async Task<ServiceResult<ApplicationUser>> UpdateUserProfileCoreAsync(
+        public async Task<ServiceResult<bool>> RequestEmailChangeAsync(
             Guid userId,
-            ProfilePatch patch,
-            CancellationToken ct)
+            RequestEmailChangeDto dto,
+            CancellationToken ct = default)
         {
             var user = await _userManager.FindByIdAsync(userId.ToString());
             if (user == null)
             {
-                return ServiceResult<ApplicationUser>.NotFound("User.NotFound", "Nie znaleziono użytkownika.");
+                return ServiceResult<bool>.NotFound("User.NotFound", "Nie znaleziono użytkownika.");
             }
 
-            if (patch.Avatar is { Length: 0 })
+            if (!await _userManager.HasPasswordAsync(user))
             {
-                return ServiceResult<ApplicationUser>.Validation("Profile.AvatarEmpty", "Przesłany plik awatara jest pusty.");
+                return ServiceResult<bool>.Validation(
+                    "Profile.EmailChangeRequiresPassword",
+                    "Zmiana adresu e-mail nie jest dostępna dla kont powiązanych wyłącznie z Google.");
             }
 
-            string? resolvedLanguageCode = null;
-            if (patch.Language is not null)
+            if (!await _userManager.CheckPasswordAsync(user, dto.CurrentPassword))
             {
-                if (string.IsNullOrWhiteSpace(patch.Language))
-                {
-                    return ServiceResult<ApplicationUser>.Validation("Profile.LanguageRequired", "Kod języka jest wymagany.");
-                }
-
-                var matchedLang = await _localizationService.TryResolveActiveLanguageAsync(patch.Language, ct);
-                if (matchedLang is null)
-                {
-                    return ServiceResult<ApplicationUser>.Validation(
-                        "Profile.UnsupportedLanguage",
-                        "Wybrany język nie jest obsługiwany lub jest nieaktywny.");
-                }
-
-                resolvedLanguageCode = matchedLang.Code;
+                return ServiceResult<bool>.Validation(
+                    "Profile.InvalidCurrentPassword",
+                    "Podane aktualne hasło jest nieprawidłowe.");
             }
 
-            if (patch.Diet is { IsSpecified: true, DietId: { } targetDietId })
+            var cleanNewEmail = dto.NewEmail.Trim().ToLowerInvariant();
+            if (string.Equals(user.Email, cleanNewEmail, StringComparison.OrdinalIgnoreCase))
             {
-                var dietExists = await _dbContext.Diets.AnyAsync(d => d.Id == targetDietId, ct);
-                if (!dietExists)
-                {
-                    return ServiceResult<ApplicationUser>.NotFound("Diet.NotFound", "Wybrana dieta nie istnieje w słowniku.");
-                }
+                return ServiceResult<bool>.Validation(
+                    "Profile.SameEmail",
+                    "Nowy adres e-mail musi być inny niż obecny.");
             }
 
-            // Validate username in memory BEFORE uploading avatar or persisting anything to PostgreSQL
-            if (!string.IsNullOrWhiteSpace(patch.Username) && patch.Username.Trim() != user.UserName)
+            var existingUser = await _userManager.FindByEmailAsync(cleanNewEmail);
+            if (existingUser != null && existingUser.Id != user.Id)
             {
-                user.UserName = patch.Username.Trim();
-                await _userManager.UpdateNormalizedUserNameAsync(user);
-
-                var validationErrors = new List<string>();
-                foreach (var validator in _userManager.UserValidators)
-                {
-                    var validation = await validator.ValidateAsync(_userManager, user);
-                    if (!validation.Succeeded)
-                    {
-                        validationErrors.AddRange(validation.Errors.Select(e => e.Description));
-                    }
-                }
-
-                if (validationErrors.Count > 0)
-                {
-                    return ServiceResult<ApplicationUser>.Validation(
-                        "Profile.UsernameUpdateFailed",
-                        $"Błąd zmiany nazwy: {string.Join(", ", validationErrors)}");
-                }
+                return ServiceResult<bool>.Failure(AuthErrors.UserAlreadyExists());
             }
 
-            string? previousAvatarUrl = null;
-            string? newAvatarUrl = null;
-            if (patch.Avatar is not null)
-            {
-                var (validatedAvatar, avatarError) = await RasterImageValidator.ReadAndValidateAsync(patch.Avatar, ct);
-                if (validatedAvatar is null)
-                {
-                    return ServiceResult<ApplicationUser>.Failure(
-                        RasterImageValidator.MapValidationError(
-                            avatarError,
-                            empty: ("Profile.AvatarEmpty", "Przesłany plik awatara jest pusty."),
-                            tooLarge: ("Profile.AvatarTooLarge", "Zdjęcie profilowe może mieć maksymalnie 5 MB."),
-                            invalidType: ("Profile.InvalidAvatarType", "Dozwolone są wyłącznie obrazy JPEG, PNG lub WebP.")));
-                }
+            var token = await _userManager.GenerateChangeEmailTokenAsync(user, cleanNewEmail);
+            var confirmUrl = _frontendUrlBuilder.BuildEmailChangeConfirmUrl(user.Id, cleanNewEmail, token);
 
-                previousAvatarUrl = user.AvatarUrl;
-                await using var avatarStream = new MemoryStream(validatedAvatar.Bytes);
-                newAvatarUrl = await _fileStorageService.SaveStreamAsync(
-                    avatarStream,
-                    validatedAvatar.ContentType,
-                    $"avatar{validatedAvatar.Extension}",
-                    "avatars",
-                    ct);
+            var emailResult = await _emailService.SendEmailChangeConfirmationAsync(
+                cleanNewEmail,
+                user.UserName ?? "Użytkowniku",
+                confirmUrl);
 
-                if (string.IsNullOrWhiteSpace(newAvatarUrl))
-                {
-                    return ServiceResult<ApplicationUser>.Failure(
-                        ServiceError.External("Storage.UploadFailed", "Nie udało się zapisać przesłanego zdjęcia profilowego."));
-                }
-
-                user.AvatarUrl = newAvatarUrl;
-            }
-
-            if (patch.DarkMode.HasValue)
-            {
-                user.DarkMode = patch.DarkMode.Value;
-            }
-
-            if (resolvedLanguageCode is not null)
-            {
-                user.Language = resolvedLanguageCode;
-            }
-
-            if (patch.Diet.IsSpecified)
-            {
-                user.DietId = patch.Diet.DietId;
-            }
-
-            var updateResult = await _userManager.UpdateAsync(user);
-            if (!updateResult.Succeeded)
-            {
-                if (!string.IsNullOrWhiteSpace(newAvatarUrl))
-                {
-                    await _fileStorageService.DeleteFileAsync(newAvatarUrl, ct);
-                }
-
-                return ServiceResult<ApplicationUser>.Failure(CommonErrors.UpdateFailed("Profile", userId));
-            }
-
-            if (newAvatarUrl is not null && _fileStorageService.IsManagedUrl(previousAvatarUrl))
-            {
-                await _fileStorageService.DeleteFileAsync(previousAvatarUrl, ct);
-            }
-
-            return ServiceResult<ApplicationUser>.Success(user);
+            return emailResult.IsSuccess
+                ? ServiceResult<bool>.Success(true)
+                : ServiceResult<bool>.Failure(emailResult.Error);
         }
 
-        private sealed record ProfilePatch(
-            string? Username = null,
-            bool? DarkMode = null,
-            string? Language = null,
-            OptionalDietPatch Diet = default,
-            UploadedFile? Avatar = null);
+        public async Task<ServiceResult<bool>> ConfirmEmailChangeAsync(
+            ConfirmEmailChangeDto dto,
+            CancellationToken ct = default)
+        {
+            if (dto.UserId == Guid.Empty)
+            {
+                return ServiceResult<bool>.Validation("Profile.EmailChangeFailed", "Nieprawidłowy link potwierdzający.");
+            }
+
+            var user = await _userManager.FindByIdAsync(dto.UserId.ToString());
+            if (user == null)
+            {
+                return ServiceResult<bool>.Validation("Profile.EmailChangeFailed", "Nieprawidłowy lub wygasły link potwierdzający.");
+            }
+
+            var oldEmail = user.Email;
+            var cleanNewEmail = dto.NewEmail.Trim().ToLowerInvariant();
+
+            // ChangeEmailAsync verifies the token BEFORE validating duplicate email, preventing unauthenticated email enumeration.
+            var changeResult = await _userManager.ChangeEmailAsync(user, cleanNewEmail, dto.Token);
+            if (!changeResult.Succeeded)
+            {
+                if (changeResult.Errors.Any(e => string.Equals(e.Code, "DuplicateEmail", StringComparison.OrdinalIgnoreCase)))
+                {
+                    return ServiceResult<bool>.Failure(AuthErrors.UserAlreadyExists());
+                }
+
+                return ServiceResult<bool>.Validation(
+                    "Profile.EmailChangeFailed",
+                    "Link potwierdzający wygasł lub jest nieprawidłowy.");
+            }
+
+            if (string.Equals(user.UserName, oldEmail, StringComparison.OrdinalIgnoreCase))
+            {
+                await _userManager.SetUserNameAsync(user, cleanNewEmail);
+            }
+
+            await UserSessionRevoker.RevokeActiveRefreshTokensAndRotateStampAsync(
+                _dbContext,
+                _userManager,
+                _timeProvider,
+                user,
+                ct);
+
+            _logger.LogInformation("Zmieniono adres e-mail użytkownika {UserId}.", user.Id);
+            return ServiceResult<bool>.Success(true);
+        }
+
+        private async Task<ServiceError?> ValidateAndApplyUsernameAsync(ApplicationUser user, string? username)
+        {
+            if (string.IsNullOrWhiteSpace(username) || username.Trim() == user.UserName)
+            {
+                return null;
+            }
+
+            user.UserName = username.Trim();
+            await _userManager.UpdateNormalizedUserNameAsync(user);
+
+            var validationErrors = new List<string>();
+            foreach (var validator in _userManager.UserValidators)
+            {
+                var validation = await validator.ValidateAsync(_userManager, user);
+                if (!validation.Succeeded)
+                {
+                    validationErrors.AddRange(validation.Errors.Select(e => e.Description));
+                }
+            }
+
+            return validationErrors.Count > 0
+                ? ServiceError.Validation(
+                    "Profile.UsernameUpdateFailed",
+                    $"Błąd zmiany nazwy: {string.Join(", ", validationErrors)}")
+                : null;
+        }
+
+        private async Task<ServiceResult<string>> ValidateAndUploadAvatarAsync(UploadedFile avatar, CancellationToken ct)
+        {
+            var (validatedAvatar, avatarError) = await RasterImageValidator.ReadAndValidateAsync(avatar, ct);
+            if (validatedAvatar is null)
+            {
+                return ServiceResult<string>.Failure(
+                    RasterImageValidator.MapValidationError(
+                        avatarError,
+                        empty: ("Profile.AvatarEmpty", "Przesłany plik awatara jest pusty."),
+                        tooLarge: ("Profile.AvatarTooLarge", "Zdjęcie profilowe może mieć maksymalnie 5 MB."),
+                        invalidType: ("Profile.InvalidAvatarType", "Dozwolone są wyłącznie obrazy JPEG, PNG lub WebP.")));
+            }
+
+            await using var avatarStream = new MemoryStream(validatedAvatar.Bytes);
+            var newAvatarUrl = await _fileStorageService.SaveStreamAsync(
+                avatarStream,
+                validatedAvatar.ContentType,
+                $"avatar{validatedAvatar.Extension}",
+                "avatars",
+                ct);
+
+            if (string.IsNullOrWhiteSpace(newAvatarUrl))
+            {
+                return ServiceResult<string>.Failure(
+                    ServiceError.External("Storage.UploadFailed", "Nie udało się zapisać przesłanego zdjęcia profilowego."));
+            }
+
+            return ServiceResult<string>.Success(newAvatarUrl);
+        }
     }
 }

@@ -51,5 +51,14 @@ namespace Granary.Api.Services.Profile
             Guid userId,
             ContactMessageDto dto,
             CancellationToken ct = default);
+
+        Task<ServiceResult<bool>> RequestEmailChangeAsync(
+            Guid userId,
+            RequestEmailChangeDto dto,
+            CancellationToken ct = default);
+
+        Task<ServiceResult<bool>> ConfirmEmailChangeAsync(
+            ConfirmEmailChangeDto dto,
+            CancellationToken ct = default);
     }
 }

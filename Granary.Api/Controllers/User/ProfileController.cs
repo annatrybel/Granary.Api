@@ -117,6 +117,40 @@ namespace Granary.Api.Controllers.User
         }
 
         /// <summary>
+        /// Inicjuje dwuetapową zmianę adresu e-mail (wymaga aktualnego hasła; wysyła link potwierdzający na nowy adres).
+        /// </summary>
+        [EnableRateLimiting("OutboundEmailPolicy")]
+        [HttpPost("request-email-change")]
+        [ProducesResponseType(typeof(bool), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
+        public async Task<IActionResult> RequestEmailChange([FromBody] RequestEmailChangeDto dto, CancellationToken ct)
+        {
+            var result = await _profileService.RequestEmailChangeAsync(CurrentActor.UserId, dto, ct);
+            return HandleServiceResult(result);
+        }
+
+        /// <summary>
+        /// Potwierdza zmianę adresu e-mail na podstawie tokena z wiadomości wysłanej na nowy adres.
+        /// </summary>
+        [AllowAnonymous]
+        [EnableRateLimiting("LoginPolicy")]
+        [HttpPost("confirm-email-change")]
+        [ProducesResponseType(typeof(bool), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
+        public async Task<IActionResult> ConfirmEmailChange([FromBody] ConfirmEmailChangeDto dto, CancellationToken ct)
+        {
+            var result = await _profileService.ConfirmEmailChangeAsync(dto, ct);
+            return HandleServiceResult(result);
+        }
+
+        /// <summary>
         /// Wysyła e-mail z zaproszeniem do wspólnej spiżarni.
         /// </summary>
         /// <remarks>

@@ -10,5 +10,6 @@ namespace Granary.Api.Services.Email
         Task<ServiceResult> SendAccountSetupAsync(string recipientEmail, string userName, string setupUrl);
         Task<ServiceResult> SendPasswordResetEmailAsync(string recipientEmail, string userName, string resetUrl);
         Task<ServiceResult> SendAccountActivationEmailAsync(string recipientEmail, string userName, string activationUrl);
+        Task<ServiceResult> SendEmailChangeConfirmationAsync(string recipientEmail, string userName, string confirmUrl);
     }
 }

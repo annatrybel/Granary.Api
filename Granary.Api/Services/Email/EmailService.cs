@@ -239,6 +239,32 @@ namespace Granary.Api.Services.Email
             }
         }
 
+        public async Task<ServiceResult> SendEmailChangeConfirmationAsync(string recipientEmail, string userName, string confirmUrl)
+        {
+            try
+            {
+                string templatePath = ResolveTemplatePath("ChangeEmailConfirmation.html");
+                if (!File.Exists(templatePath))
+                {
+                    _logger.LogError("Nie znaleziono szablonu email: {TemplatePath}", templatePath);
+                    return ServiceResult.Failure(EmailError.ConfigurationError());
+                }
+
+                string body = await File.ReadAllTextAsync(templatePath);
+                body = body.Replace("{UserName}", WebUtility.HtmlEncode(userName));
+                body = body.Replace("{ConfirmUrl}", WebUtility.HtmlEncode(confirmUrl));
+
+                await _emailSender.SendEmailAsync(recipientEmail, "Potwierdź zmianę adresu e-mail – Smart Pantry", body);
+                _logger.LogInformation("Wysłano link potwierdzający zmianę e-maila na adres {RecipientEmail}", recipientEmail);
+                return ServiceResult.Success();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Błąd wysyłania linku potwierdzającego zmianę e-maila do {RecipientEmail}", recipientEmail);
+                return ServiceResult.Failure(EmailError.SendFailed());
+            }
+        }
+
         private static string StripHeaderLineBreaks(string? value)
             => string.IsNullOrEmpty(value)
                 ? string.Empty

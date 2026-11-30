@@ -1,4 +1,3 @@
-using System.Linq.Expressions;
 using Granary.Api.Extensions;
 using Granary.Api.Models;
 using Granary.Api.Models.DatabaseModels;
@@ -30,18 +29,24 @@ namespace Granary.Api.Services.Catalog
             _fileStorageService = fileStorageService;
         }
 
-        private static Expression<Func<Product, CatalogProductDto>> CreateDtoSelector(Guid targetLangId) => p => new CatalogProductDto
-        {
-            Id = p.Id,
-            Name = p.Translations.Where(t => t.LanguageId == targetLangId).Select(t => t.Name).FirstOrDefault() ?? p.Name,
-            ImageUrl = p.ImageUrl,
-            DefaultUnit = p.Translations.Where(t => t.LanguageId == targetLangId && t.Unit != null).Select(t => t.Unit).FirstOrDefault() ?? p.Unit,
-            DefaultShelfLifeDays = p.DefaultShelfLifeDays ?? 7,
-            CategoryId = p.CategoryId,
-            CategoryName = p.Category.Translations.Where(t => t.LanguageId == targetLangId).Select(t => t.Name).FirstOrDefault() ?? p.Category.Name,
-            CategoryImageUrl = p.Category.ImageUrl,
-            CreatedByUserId = p.CreatedByUserId
-        };
+        private static IQueryable<CatalogProductDto> ProjectToDto(
+            IQueryable<Product> query,
+            Guid targetLangId,
+            bool localizeUnit = true)
+            => query.Select(p => new CatalogProductDto
+            {
+                Id = p.Id,
+                Name = p.Translations.Where(t => t.LanguageId == targetLangId).Select(t => t.Name).FirstOrDefault() ?? p.Name,
+                ImageUrl = p.ImageUrl,
+                DefaultUnit = localizeUnit
+                    ? p.Translations.Where(t => t.LanguageId == targetLangId && t.Unit != null).Select(t => t.Unit).FirstOrDefault() ?? p.Unit
+                    : p.Unit,
+                DefaultShelfLifeDays = p.DefaultShelfLifeDays ?? 7,
+                CategoryId = p.CategoryId,
+                CategoryName = p.Category.Translations.Where(t => t.LanguageId == targetLangId).Select(t => t.Name).FirstOrDefault() ?? p.Category.Name,
+                CategoryImageUrl = p.Category.ImageUrl,
+                CreatedByUserId = p.CreatedByUserId
+            });
 
         public async Task<ServiceResult<IEnumerable<CatalogProductDto>>> SearchAsync(
             string? query,
@@ -77,10 +82,9 @@ namespace Granary.Api.Services.Catalog
                 );
             }
 
-            var results = await dbQuery
-                .OrderBy(p => p.Name)
-                .Take(50)
-                .Select(CreateDtoSelector(targetLangId))
+            var results = await ProjectToDto(
+                    dbQuery.OrderBy(p => p.Name).Take(50),
+                    targetLangId)
                 .ToListAsync(ct);
 
             return ServiceResult<IEnumerable<CatalogProductDto>>.Success(results);
@@ -129,22 +133,12 @@ namespace Granary.Api.Services.Catalog
 
             var totalCount = await products.CountAsync(ct);
 
-            var items = await ordered
+            var pageQuery = ordered
                 .ThenBy(p => p.Id)
                 .Skip((page - 1) * pageSize)
-                .Take(pageSize)
-                .Select(p => new CatalogProductDto
-                {
-                    Id = p.Id,
-                    Name = p.Translations.Where(t => t.LanguageId == targetLangId).Select(t => t.Name).FirstOrDefault() ?? p.Name,
-                    ImageUrl = p.ImageUrl,
-                    DefaultUnit = p.Unit,
-                    DefaultShelfLifeDays = p.DefaultShelfLifeDays ?? 7,
-                    CategoryId = p.CategoryId,
-                    CategoryName = p.Category.Translations.Where(t => t.LanguageId == targetLangId).Select(t => t.Name).FirstOrDefault() ?? p.Category.Name,
-                    CategoryImageUrl = p.Category.ImageUrl,
-                    CreatedByUserId = p.CreatedByUserId
-                })
+                .Take(pageSize);
+
+            var items = await ProjectToDto(pageQuery, targetLangId, localizeUnit: false)
                 .ToListAsync(ct);
 
             var customCount = await _dbContext.Products.CountAsync(p => p.CreatedByUserId != null, ct);
@@ -167,10 +161,11 @@ namespace Granary.Api.Services.Catalog
         {
             var targetLangId = (await _localizationService.ResolveLanguageAsync(lang, ct)).Id;
 
-            var product = await _dbContext.Products
+            var productQuery = _dbContext.Products
                 .AsNoTracking()
-                .Where(p => p.Id == id && (p.CreatedByUserId == null || actor.IsAdmin || (actor.IsAuthenticated && p.CreatedByUserId == actor.UserId)))
-                .Select(CreateDtoSelector(targetLangId))
+                .Where(p => p.Id == id && (p.CreatedByUserId == null || actor.IsAdmin || (actor.IsAuthenticated && p.CreatedByUserId == actor.UserId)));
+
+            var product = await ProjectToDto(productQuery, targetLangId)
                 .FirstOrDefaultAsync(ct);
 
             return product != null
@@ -350,11 +345,49 @@ namespace Granary.Api.Services.Catalog
                 return ServiceResult<IReadOnlyList<ResolvedCatalogProduct>>.Failure(CommonErrors.Unauthorized());
             }
 
+            var validationError = await ValidateResolutionItemsAsync(items, ct);
+            if (validationError is not null)
+            {
+                return ServiceResult<IReadOnlyList<ResolvedCatalogProduct>>.Failure(validationError);
+            }
+
+            var normalizedEntries = items
+                .Select(item =>
+                {
+                    var trimmed = item.Name.Trim();
+                    return new NormalizedProductEntry(item, trimmed, trimmed.ToLowerInvariant());
+                })
+                .ToList();
+
+            var existingByName = await FindExistingProductsByNameAsync(normalizedEntries, ownerUserId, ct);
+
+            Guid? fallbackCategoryId = null;
+            var needsFallbackCategory = normalizedEntries.Any(e =>
+                !existingByName.ContainsKey(e.NormalizedName)
+                && (!e.Item.CategoryId.HasValue || e.Item.CategoryId.Value == Guid.Empty));
+
+            if (needsFallbackCategory)
+            {
+                fallbackCategoryId = await ResolveFallbackCategoryIdAsync(ct);
+                if (!fallbackCategoryId.HasValue)
+                {
+                    return ServiceResult<IReadOnlyList<ResolvedCatalogProduct>>.Failure(
+                        ServiceError.Unexpected("Category.MissingFallback", "Brak skonfigurowanych kategorii produktów."));
+                }
+            }
+
+            return await CreateMissingProductsAsync(normalizedEntries, existingByName, fallbackCategoryId, ownerUserId, ct);
+        }
+
+        private async Task<ServiceError?> ValidateResolutionItemsAsync(
+            IReadOnlyList<CustomProductResolutionItem> items,
+            CancellationToken ct)
+        {
             foreach (var item in items)
             {
                 if (string.IsNullOrWhiteSpace(item.Name))
                 {
-                    return ServiceResult<IReadOnlyList<ResolvedCatalogProduct>>.Validation("Product.NameRequired", "Nazwa produktu jest wymagana.");
+                    return ServiceError.Validation("Product.NameRequired", "Nazwa produktu jest wymagana.");
                 }
             }
 
@@ -372,27 +405,28 @@ namespace Granary.Api.Services.Catalog
 
                 if (foundCategoryCount != suppliedCategoryIds.Count)
                 {
-                    return ServiceResult<IReadOnlyList<ResolvedCatalogProduct>>.NotFound("Category.NotFound", "Wskazana kategoria nie istnieje.");
+                    return ServiceError.NotFound("Category.NotFound", "Wskazana kategoria nie istnieje.");
                 }
             }
 
-            var normalizedEntries = items
-                .Select(i =>
-                {
-                    var trimmed = i.Name.Trim();
-                    return (Item: i, TrimmedName: trimmed, NormalizedName: trimmed.ToLowerInvariant());
-                })
-                .ToList();
+            return null;
+        }
 
-            var distinctNormalizedNames = normalizedEntries
+        private async Task<Dictionary<string, ResolvedCatalogProduct>> FindExistingProductsByNameAsync(
+            List<NormalizedProductEntry> entries,
+            Guid ownerUserId,
+            CancellationToken ct)
+        {
+            var distinctNames = entries
                 .Select(x => x.NormalizedName)
                 .Distinct(StringComparer.Ordinal)
                 .ToList();
 
+#pragma warning disable CA1304, CA1311, CA1862 // Translated to PostgreSQL LOWER() by EF Core
             var candidates = await _dbContext.Products
                 .AsNoTracking()
                 .Where(p => (p.CreatedByUserId == null || p.CreatedByUserId == ownerUserId)
-                            && distinctNormalizedNames.Contains(p.Name.Trim().ToLower()))
+                            && distinctNames.Contains(p.Name.Trim().ToLower()))
                 .Select(p => new
                 {
                     p.Id,
@@ -402,8 +436,9 @@ namespace Granary.Api.Services.Catalog
                     p.CreatedByUserId
                 })
                 .ToListAsync(ct);
+#pragma warning restore CA1304, CA1311, CA1862
 
-            var resolvedByNormalizedName = candidates
+            return candidates
                 .GroupBy(p => p.Name.Trim().ToLowerInvariant(), StringComparer.Ordinal)
                 .ToDictionary(
                     g => g.Key,
@@ -418,38 +453,37 @@ namespace Granary.Api.Services.Catalog
                             CreatedNew: false);
                     },
                     StringComparer.Ordinal);
+        }
 
-            Guid? fallbackCategoryId = null;
-            var needsFallbackCategory = normalizedEntries.Any(e =>
-                !resolvedByNormalizedName.ContainsKey(e.NormalizedName)
-                && (!e.Item.CategoryId.HasValue || e.Item.CategoryId.Value == Guid.Empty));
+        private async Task<Guid?> ResolveFallbackCategoryIdAsync(CancellationToken ct)
+        {
+#pragma warning disable CA1304, CA1311, CA1862 // Translated to PostgreSQL LOWER() by EF Core
+            return await _dbContext.Categories
+                .AsNoTracking()
+                .Where(c => c.Name.ToLower() == "inne")
+                .Select(c => (Guid?)c.Id)
+                .FirstOrDefaultAsync(ct)
+            ?? await _dbContext.Categories
+                .AsNoTracking()
+                .OrderBy(c => c.DisplayOrder)
+                .Select(c => (Guid?)c.Id)
+                .FirstOrDefaultAsync(ct);
+#pragma warning restore CA1304, CA1311, CA1862
+        }
 
-            if (needsFallbackCategory)
-            {
-                fallbackCategoryId = await _dbContext.Categories
-                    .AsNoTracking()
-                    .Where(c => c.Name.ToLower() == "inne")
-                    .Select(c => (Guid?)c.Id)
-                    .FirstOrDefaultAsync(ct)
-                    ?? await _dbContext.Categories
-                        .AsNoTracking()
-                        .OrderBy(c => c.DisplayOrder)
-                        .Select(c => (Guid?)c.Id)
-                        .FirstOrDefaultAsync(ct);
-
-                if (!fallbackCategoryId.HasValue)
-                {
-                    return ServiceResult<IReadOnlyList<ResolvedCatalogProduct>>.Failure(
-                        ServiceError.Unexpected("Category.MissingFallback", "Brak skonfigurowanych kategorii produktów."));
-                }
-            }
-
+        private async Task<ServiceResult<IReadOnlyList<ResolvedCatalogProduct>>> CreateMissingProductsAsync(
+            List<NormalizedProductEntry> entries,
+            Dictionary<string, ResolvedCatalogProduct> resolvedByName,
+            Guid? fallbackCategoryId,
+            Guid ownerUserId,
+            CancellationToken ct)
+        {
             var newProductsToInsert = new List<Product>();
-            var resolved = new List<ResolvedCatalogProduct>(normalizedEntries.Count);
+            var resolved = new List<ResolvedCatalogProduct>(entries.Count);
 
-            foreach (var entry in normalizedEntries)
+            foreach (var entry in entries)
             {
-                if (resolvedByNormalizedName.TryGetValue(entry.NormalizedName, out var alreadyKnown))
+                if (resolvedByName.TryGetValue(entry.NormalizedName, out var alreadyKnown))
                 {
                     resolved.Add(alreadyKnown);
                     continue;
@@ -476,24 +510,20 @@ namespace Granary.Api.Services.Catalog
                     persistedImageUrl = imageResult.Data;
                 }
 
-                var normalizedUnit = !string.IsNullOrWhiteSpace(entry.Item.Unit)
-                    ? entry.Item.Unit.Trim()
-                    : "szt.";
-
                 var product = new Product
                 {
                     Id = Guid.NewGuid(),
                     Name = entry.TrimmedName,
                     CategoryId = targetCategoryId,
                     ImageUrl = persistedImageUrl,
-                    Unit = normalizedUnit,
+                    Unit = !string.IsNullOrWhiteSpace(entry.Item.Unit) ? entry.Item.Unit.Trim() : "szt.",
                     DefaultShelfLifeDays = entry.Item.DefaultShelfLifeDays,
                     CreatedByUserId = ownerUserId,
                     CreatedAt = DateTime.UtcNow
                 };
 
                 newProductsToInsert.Add(product);
-                resolvedByNormalizedName[entry.NormalizedName] = new ResolvedCatalogProduct(
+                resolvedByName[entry.NormalizedName] = new ResolvedCatalogProduct(
                     product.Id,
                     product.Name,
                     product.Unit,
@@ -516,6 +546,11 @@ namespace Granary.Api.Services.Catalog
 
             return ServiceResult<IReadOnlyList<ResolvedCatalogProduct>>.Success(resolved);
         }
+
+        private readonly record struct NormalizedProductEntry(
+            CustomProductResolutionItem Item,
+            string TrimmedName,
+            string NormalizedName);
 
         public async Task<ServiceResult<bool>> UpdateOwnerCustomProductAsync(
             Guid productId,
