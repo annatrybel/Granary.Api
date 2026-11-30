@@ -17,6 +17,5 @@ namespace Granary.Api.Services.Auth
         Task<ServiceResult> ResetPasswordAsync(ResetPasswordDto resetPasswordDto);
         ServiceResult<ExternalChallengeCommand> BeginExternalLogin(string provider, string? returnUrl, Func<string, string> buildCallbackUrl);
         Task<ServiceResult<string>> CompleteExternalLoginAsync(string? returnUrl, string? remoteError);
-        Task<ServiceResult> LogoutAsync(Guid userId);
     }
 }

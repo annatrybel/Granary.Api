@@ -56,7 +56,7 @@ namespace Granary.Api.Controllers
         /// W przypadku sukcesu wystawia parę tokenów:
         /// - Access Token (JWT): krótki czas życia (15 minut).
         /// - Refresh Token: długi czas życia (14 dni), zapisany w bazie danych.
-        /// Endpoint objęty polityką ograniczenia zapytań (maks. 5 prób/min).
+        /// Endpoint objęty polityką ograniczenia zapytań per IP oraz blokadą konta Identity po 5 błędnych hasłach.
         /// </remarks>
         /// <param name="loginDto">Identyfikator (login/e-mail) oraz hasło.</param>
         /// <response code="200">Pomyślne logowanie. Zwraca token dostępowy oraz token odświeżający.</response>
@@ -218,22 +218,6 @@ namespace Granary.Api.Controllers
             }
 
             return Redirect(result.Data);
-        }
-
-        /// <summary>
-        /// Wylogowuje aktualnie uwierzytelnionego użytkownika i unieważnia sesję serwera.
-        /// </summary>
-        /// <remarks>Wymaga obecności ważnego tokena Bearer w nagłówku Authorization.</remarks>
-        /// <response code="200">Pomyślne wylogowanie.</response>
-        /// <response code="401">Brak autoryzacji (użytkownik nie jest zalogowany).</response>
-        [Authorize]
-        [HttpPost("logout")]
-        [ProducesResponseType(StatusCodes.Status200OK)]
-        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-        public async Task<IActionResult> Logout()
-        {
-            var result = await _authService.LogoutAsync(CurrentActor.UserId);
-            return HandleServiceResult(result);
         }
     }
 }

@@ -70,6 +70,9 @@ namespace Granary.Api.Services.Auth
             {
                 if (!existingUser.EmailConfirmed)
                 {
+                    existingUser.CreatedAtUtc = _timeProvider.GetUtcNow().UtcDateTime;
+                    await _userManager.UpdateAsync(existingUser);
+
                     var resendToken = await _userManager.GeneratePasswordResetTokenAsync(existingUser);
                     var resendUrl = _frontendUrlBuilder.BuildAccountSetupUrl(resendToken, existingUser.Email!, isAdmin: false);
               
@@ -92,7 +95,8 @@ namespace Granary.Api.Services.Auth
                 Email = cleanEmail,
                 UserName = uniqueUsername,
                 EmailConfirmed = false,
-                SecurityStamp = Guid.NewGuid().ToString()
+                SecurityStamp = Guid.NewGuid().ToString(),
+                CreatedAtUtc = _timeProvider.GetUtcNow().UtcDateTime
             };
 
             var createResult = await _userManager.CreateAsync(newUser);
@@ -116,15 +120,6 @@ namespace Granary.Api.Services.Auth
     
         public async Task<ServiceResult<LoginResponse>> Login(LoginDto loginDto)
         {
-            var normalizedIdentifier = loginDto.Identifier?.Trim().ToLowerInvariant();
-            if (!string.IsNullOrEmpty(normalizedIdentifier)
-                && !_identifierRateLimiter.TryConsume($"login:{normalizedIdentifier}"))
-            {
-                return ServiceResult<LoginResponse>.Failure(ServiceError.RateLimited(
-                    "RateLimit.Exceeded",
-                    "Zbyt wiele prób logowania dla tego konta. Spróbuj ponownie za chwilę."));
-            }
-
             var user = await FindByIdentifierAsync(loginDto.Identifier);
             if (user == null)
             {
@@ -155,15 +150,6 @@ namespace Granary.Api.Services.Auth
 
         public async Task<ServiceResult<LoginResponse>> AdminLogin(LoginDto loginDto)
         {
-            var normalizedIdentifier = loginDto.Identifier?.Trim().ToLowerInvariant();
-            if (!string.IsNullOrEmpty(normalizedIdentifier)
-                && !_identifierRateLimiter.TryConsume($"login:{normalizedIdentifier}"))
-            {
-                return ServiceResult<LoginResponse>.Failure(ServiceError.RateLimited(
-                    "RateLimit.Exceeded",
-                    "Zbyt wiele prób logowania dla tego konta. Spróbuj ponownie za chwilę."));
-            }
-
             var user = await FindByIdentifierAsync(loginDto.Identifier);
             if (user == null)
             {
@@ -386,10 +372,24 @@ namespace Granary.Api.Services.Auth
             var user = await _userManager.FindByEmailAsync(forgotPasswordDto.Email ?? string.Empty);
             if (user == null) return ServiceResult.Success();
 
+            if (!user.EmailConfirmed)
+            {
+                user.CreatedAtUtc = _timeProvider.GetUtcNow().UtcDateTime;
+                await _userManager.UpdateAsync(user);
+            }
+
             var token = await _userManager.GeneratePasswordResetTokenAsync(user);
             var callbackUrl = _frontendUrlBuilder.BuildPasswordResetUrl(token, user.Email!, resolvedOrigin);
 
-            await _emailService.SendPasswordResetEmailAsync(user.Email!, user.UserName ?? "użytkowniku", callbackUrl);
+            if (!user.EmailConfirmed)
+            {
+                await _emailService.SendAccountActivationEmailAsync(user.Email!, user.UserName ?? "użytkowniku", callbackUrl);
+            }
+            else
+            {
+                await _emailService.SendPasswordResetEmailAsync(user.Email!, user.UserName ?? "użytkowniku", callbackUrl);
+            }
+
             return ServiceResult.Success();
         }
 
@@ -541,7 +541,8 @@ namespace Granary.Api.Services.Auth
                     {
                         UserName = email,
                         Email = email,
-                        EmailConfirmed = true
+                        EmailConfirmed = true,
+                        CreatedAtUtc = _timeProvider.GetUtcNow().UtcDateTime
                     };
 
                     var createUserResult = await _userManager.CreateAsync(user);
@@ -580,21 +581,6 @@ namespace Granary.Api.Services.Auth
                 var refreshToken = await CreateAndSaveRefreshTokenAsync(user.Id, TimeSpan.FromDays(14));
                 return ServiceResult<LoginResponse>.Success(new LoginResponse(token, refreshToken));
             }
-        }
-
-        public async Task<ServiceResult> LogoutAsync(Guid userId)
-        {
-            if (userId != Guid.Empty)
-            {
-                var user = await _userManager.FindByIdAsync(userId.ToString());
-                if (user is not null)
-                {
-                    await RevokeAllUserSessionsAsync(user);
-                }
-            }
-
-            await _signInManager.SignOutAsync();
-            return ServiceResult.Success();
         }
     }
 }

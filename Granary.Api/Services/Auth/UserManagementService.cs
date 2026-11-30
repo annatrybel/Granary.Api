@@ -203,7 +203,8 @@ namespace Granary.Api.Services.Auth
                 {
                     Email = user.Email.Trim().ToLowerInvariant(),
                     UserName = string.IsNullOrWhiteSpace(user.UserName) ? user.Email.Split('@')[0] : user.UserName.Trim(),
-                    EmailConfirmed = false
+                    EmailConfirmed = false,
+                    CreatedAtUtc = _timeProvider.GetUtcNow().UtcDateTime
                 };
 
                 var createResult = await _userManager.CreateAsync(newUser);

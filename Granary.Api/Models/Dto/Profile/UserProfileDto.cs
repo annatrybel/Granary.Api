@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Http;
+﻿using System.ComponentModel.DataAnnotations;
 using Granary.Api.Models.Dto.Recipes;
 
 namespace Granary.Api.Models.Dto.Profile
@@ -12,6 +12,7 @@ namespace Granary.Api.Models.Dto.Profile
         public bool DarkMode { get; set; }
         public string? Language { get; set; }
         public bool ExpiryNotifications { get; set; }
+        public bool HasPassword { get; set; }
 
         /// <summary>Identyfikator GUID wybranej diety ze słownika Diets.</summary>
         public Guid? DietId { get; set; }
@@ -28,4 +29,27 @@ namespace Granary.Api.Models.Dto.Profile
     public record UpdateDietaryPreferenceDto(Guid? DietId);
 
     public record SendInvitationRequestDto(string RecipientEmail, string PantryName);
+
+    public sealed class RequestEmailChangeDto
+    {
+        [Required(ErrorMessage = "Nowy adres e-mail jest wymagany.")]
+        [EmailAddress(ErrorMessage = "Niepoprawny format adresu e-mail.")]
+        public string NewEmail { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Aktualne hasło jest wymagane.")]
+        public string CurrentPassword { get; set; } = string.Empty;
+    }
+
+    public sealed class ConfirmEmailChangeDto
+    {
+        [Required]
+        public Guid UserId { get; set; }
+
+        [Required(ErrorMessage = "Nowy adres e-mail jest wymagany.")]
+        [EmailAddress(ErrorMessage = "Niepoprawny format adresu e-mail.")]
+        public string NewEmail { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Token potwierdzający jest wymagany.")]
+        public string Token { get; set; } = string.Empty;
+    }
 }
