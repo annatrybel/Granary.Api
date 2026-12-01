@@ -243,6 +243,7 @@ public static class WebApplicationExtensions
         app.UseCors();
         app.UseAuthentication();
         app.UseAuthorization();
+        app.UseMiddleware<RequestLanguageMiddleware>();
         app.UseRateLimiter();
         //app.UseStaticFiles();  //gdy uzywasz wwwroot
 
