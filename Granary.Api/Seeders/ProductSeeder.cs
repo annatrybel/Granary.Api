@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Granary.Api.Models;
 using Granary.Api.Models.DatabaseModels;
@@ -68,14 +68,19 @@ namespace Granary.Api.Seeders
 
             if (productSeedList is not { Count: > 0 }) return;
 
-            var existingProducts = await _context.Products.ToListAsync();
-            var existingMap = existingProducts.ToDictionary(p => p.Name.Trim(), p => p, StringComparer.OrdinalIgnoreCase);
+            var existingProducts = await _context.Products
+                .Where(p => p.CreatedByUserId == null)
+                .ToListAsync();
+            var existingMap = existingProducts
+                .GroupBy(p => p.Name.Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
 
             var toAdd = new List<Product>();
 
             foreach (var item in productSeedList)
             {
                 var trimmedName = (item.Name ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(trimmedName)) continue;
 
                 var catId = defaultCategoryId;
                 if (!string.IsNullOrEmpty(item.CategorySlug) &&
@@ -87,7 +92,7 @@ namespace Granary.Api.Seeders
 
                 if (!existingMap.ContainsKey(trimmedName))
                 {
-                    toAdd.Add(new Product
+                    var product = new Product
                     {
                         Id = Guid.NewGuid(),
                         Name = trimmedName,
@@ -95,7 +100,9 @@ namespace Granary.Api.Seeders
                         ImageUrl = item.ImageUrl,
                         Unit = item.DefaultUnit ?? "szt.",
                         DefaultShelfLifeDays = item.DefaultShelfLifeDays > 0 ? item.DefaultShelfLifeDays : 7
-                    });
+                    };
+                    toAdd.Add(product);
+                    existingMap[trimmedName] = product;
                 }
             }
 
@@ -105,6 +112,50 @@ namespace Granary.Api.Seeders
                 await _context.SaveChangesAsync();
                 _logger.LogInformation("ProductSeeder: Pomyślnie dodano {Added} produktów.", toAdd.Count);
             }
+
+            var languagesByCode = await _context.Languages
+                .AsNoTracking()
+                .ToDictionaryAsync(l => l.Code.Trim().ToLowerInvariant(), l => l.Id);
+
+            if (languagesByCode.Count == 0) return;
+
+            var existingTranslations = (await _context.ProductTranslations
+                .AsNoTracking()
+                .Select(t => new { t.ProductId, t.LanguageId })
+                .ToListAsync())
+                .Select(x => (x.ProductId, x.LanguageId))
+                .ToHashSet();
+
+            var addedTranslations = 0;
+            foreach (var item in productSeedList)
+            {
+                if (item.Translations is not { Count: > 0 }) continue;
+                var trimmedName = (item.Name ?? string.Empty).Trim();
+                if (!existingMap.TryGetValue(trimmedName, out var product)) continue;
+
+                foreach (var (langCode, translatedName) in item.Translations)
+                {
+                    if (string.IsNullOrWhiteSpace(translatedName)) continue;
+                    if (!languagesByCode.TryGetValue(langCode.Trim().ToLowerInvariant(), out var langId)) continue;
+                    if (!existingTranslations.Add((product.Id, langId))) continue;
+
+                    var trimmed = translatedName.Trim();
+                    _context.ProductTranslations.Add(new ProductTranslation
+                    {
+                        Id = Guid.NewGuid(),
+                        ProductId = product.Id,
+                        LanguageId = langId,
+                        Name = trimmed.Length > 200 ? trimmed[..200] : trimmed
+                    });
+                    addedTranslations++;
+                }
+            }
+
+            if (addedTranslations > 0)
+            {
+                await _context.SaveChangesAsync();
+                _logger.LogInformation("ProductSeeder: Załadowano {Count} tłumaczeń produktów.", addedTranslations);
+            }
         }
 
         [method: JsonConstructor]
@@ -113,6 +164,7 @@ namespace Granary.Api.Seeders
             string? CategorySlug,
             string? ImageUrl,
             string? DefaultUnit,
-            int DefaultShelfLifeDays);
+            int DefaultShelfLifeDays,
+            Dictionary<string, string>? Translations);
     }
 }

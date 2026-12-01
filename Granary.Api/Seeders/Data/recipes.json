@@ -25,7 +25,13 @@
         "unit": "g",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Classic Buttered Scrambled Eggs with Chives",
+        "instructions": "1. Crack the eggs into a bowl and lightly beat with a fork, adding a pinch of salt and pepper.\n2. Melt the butter in a pan over low heat.\n3. Pour in the eggs and gently stir with a spatula until you reach your desired creamy consistency.\n4. Remove from heat and season with pepper."
+      }
+    }
   },
   {
     "title": "Aromatyczna szakszuka z pomidorami i fetą",
@@ -71,7 +77,13 @@
         "unit": "ml",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Aromatic Shakshuka with Tomatoes and Feta",
+        "instructions": "1. Sauté finely chopped onion, bell pepper, and garlic in olive oil.\n2. Add diced tomatoes and spices (paprika, salt, and pepper) and simmer for 10 minutes.\n3. Make small wells in the sauce and crack the eggs into them.\n4. Cover with a lid and cook over low heat until the whites are set while the yolks remain runny."
+      }
+    }
   },
   {
     "title": "Owsianka z borówkami, bananem i miodem",
@@ -111,7 +123,13 @@
         "unit": "g",
         "isOptional": true
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Oatmeal with Blueberries, Banana, and Honey",
+        "instructions": "1. Pour milk over the rolled oats and simmer over low heat for about 5 minutes, stirring occasionally.\n2. Transfer to a bowl and top with banana slices and fresh blueberries.\n3. Drizzle with honey before serving."
+      }
+    }
   },
   {
     "title": "Tosty z awokado i jajkiem sadzonym",
@@ -151,7 +169,13 @@
         "unit": "ml",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Avocado Toast with Fried Egg",
+        "instructions": "1. Toast the bread slices in a toaster or on a dry skillet.\n2. Mash the avocado flesh with a fork, adding a pinch of salt, pepper, and lemon juice.\n3. Fry the eggs sunny-side up in a pan.\n4. Spread the avocado mash onto the toast and top each slice with an egg."
+      }
+    }
   },
   {
     "title": "Spaghetti Carbonara",
@@ -191,7 +215,13 @@
         "unit": "g",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Spaghetti Carbonara",
+        "instructions": "1. Cook the pasta al dente in well-salted water.\n2. Dice the bacon and fry in a pan until golden and crisp.\n3. In a bowl, whisk the egg yolks with finely grated Parmesan and plenty of black pepper.\n4. Toss the hot pasta into the pan with the bacon, remove from heat, pour in the egg mixture, and toss vigorously with a splash of pasta water."
+      }
+    }
   },
   {
     "title": "Spaghetti Bolognese z mięsem wołowym",
@@ -237,7 +267,13 @@
         "unit": "g",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Beef Spaghetti Bolognese",
+        "instructions": "1. Sauté chopped onion and garlic in olive oil.\n2. Add ground beef and cook until browned.\n3. Stir in canned tomatoes, oregano, salt, and pepper.\n4. Cover and simmer on low heat for at least 25 minutes. Serve over cooked spaghetti."
+      }
+    }
   },
   {
     "title": "Włoska Pizza Margherita",
@@ -277,7 +313,13 @@
         "unit": "ml",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Italian Pizza Margherita",
+        "instructions": "1. Stretch a portion of risen dough into a round pizza base.\n2. Spread canned tomatoes with oregano and arrange mozzarella slices on top.\n3. Bake at maximum oven temperature (250°C) for 8-10 minutes until the crust is crispy.\n4. Garnish with fresh basil."
+      }
+    }
   },
   {
     "title": "Kremowa zupa pomidorowa z bazylią",
@@ -317,7 +359,13 @@
         "unit": "szt.",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Creamy Tomato Basil Soup",
+        "instructions": "1. Sauté chopped onion and garlic in butter in a pot.\n2. Add canned tomatoes and 300 ml of water, then simmer for 15 minutes.\n3. Blend until smooth, stir in 18% sour cream, and season to taste.\n4. Serve garnished with fresh basil leaves."
+      }
+    }
   },
   {
     "title": "Chrupiąca sałatka grecka",
@@ -363,7 +411,13 @@
         "unit": "g",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Crisp Greek Salad",
+        "instructions": "1. Cut tomatoes, cucumber, and bell pepper into chunky cubes, and thinly slice the onion.\n2. Combine the vegetables in a salad bowl and add black olives.\n3. Drizzle with olive oil and sprinkle generously with dried oregano."
+      }
+    }
   },
   {
     "title": "Sałatka Cezar z grillowanym kurczakiem",
@@ -403,7 +457,13 @@
         "unit": "szt.",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Grilled Chicken Caesar Salad",
+        "instructions": "1. Season the chicken breast, grill in a pan for about 6 minutes per side, then slice.\n2. Cube the baguette and toast in olive oil with garlic until crispy croutons form.\n3. Toss the chicken with a mayonnaise-based dressing in a bowl.\n4. Top with croutons and Parmesan shavings."
+      }
+    }
   },
   {
     "title": "Pieczony filet z łososia z cytryną",
@@ -437,7 +497,13 @@
         "unit": "g",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Baked Salmon Fillet with Lemon",
+        "instructions": "1. Place the salmon fillet skin-side down in a baking dish.\n2. Drizzle with olive oil, season with salt and pepper, and arrange lemon slices on top.\n3. Bake at 190°C for 15-18 minutes until flaky and juicy."
+      }
+    }
   },
   {
     "title": "Domowy soczysty burger wołowy",
@@ -477,7 +543,13 @@
         "unit": "g",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Homemade Juicy Beef Burger",
+        "instructions": "1. Shape the ground beef into even patties and season with salt and pepper.\n2. Sear in a very hot pan for 3-4 minutes per side, topping with cheese slices near the end.\n3. Toast the burger buns until crisp.\n4. Spread sauce on the buns, layer with the patty and tomato slice, and assemble the burger."
+      }
+    }
   },
   {
     "title": "Aromatyczne curry z kurczakiem i ryżem jaśminowym",
@@ -517,7 +589,13 @@
         "unit": "g",
         "isOptional": true
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Aromatic Chicken Curry with Jasmine Rice",
+        "instructions": "1. Cube the chicken breast and sear in oil.\n2. Add chopped garlic, diced zucchini, and spices.\n3. Pour in a splash of water and simmer for 12 minutes until the chicken is tender.\n4. Serve with cooked jasmine rice."
+      }
+    }
   },
   {
     "title": "Tosty francuskie na słodko z cynamonem",
@@ -557,7 +635,13 @@
         "unit": "g",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Sweet Cinnamon French Toast",
+        "instructions": "1. Whisk eggs, milk, and cinnamon together in a bowl.\n2. Dip slices of toast bread into the mixture on both sides.\n3. Fry in melted butter over medium heat for 2-3 minutes per side until golden."
+      }
+    }
   },
   {
     "title": "Klasyczne guacamole z cytryną i pomidorem",
@@ -597,7 +681,13 @@
         "unit": "szt.",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Classic Guacamole with Lemon and Tomato",
+        "instructions": "1. Halve the avocado, remove the pit, and mash the flesh with a fork.\n2. Mix in chopped onion, garlic, and finely diced tomato.\n3. Drizzle with lemon juice, season with salt and pepper, and stir thoroughly."
+      }
+    }
   },
   {
     "title": "Makaron Penne z zielonym pesto i mozzarellą",
@@ -631,7 +721,13 @@
         "unit": "ml",
         "isOptional": true
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Penne Pasta with Green Pesto and Mozzarella",
+        "instructions": "1. Cook the penne pasta al dente in salted water.\n2. Drain the pasta and toss with pesto alla Genovese.\n3. Serve topped with pieces of fresh mozzarella."
+      }
+    }
   },
   {
     "title": "Pierogi ruskie ze smażoną cebulką",
@@ -671,7 +767,13 @@
         "unit": "g",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Potato & Quark Pierogi with Fried Onion",
+        "instructions": "1. Boil and mash the potatoes, mix with quark and sautéed onion, and season with salt and pepper.\n2. Knead a dough from flour and warm water, roll out thinly, and cut into circles.\n3. Fill with the stuffing, pinch the edges shut, and boil for 3 minutes after they float to the surface."
+      }
+    }
   },
   {
     "title": "Krewetki smażone na maśle z czosnkiem",
@@ -711,7 +813,13 @@
         "unit": "szt.",
         "isOptional": true
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Garlic Butter Sautéed Prawns",
+        "instructions": "1. Pat the prawns dry.\n2. Melt butter in a skillet, add garlic, and sauté for 30 seconds.\n3. Add the prawns and cook for about 2 minutes per side.\n4. Squeeze lemon juice over the top and serve with baguette."
+      }
+    }
   },
   {
     "title": "Chrupiące placki ziemniaczane",
@@ -757,7 +865,13 @@
         "unit": "g",
         "isOptional": true
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Crispy Potato Pancakes",
+        "instructions": "1. Grate the potatoes and onion, then squeeze out excess liquid.\n2. Mix with egg, flour, salt, and pepper.\n3. Spoon portions into hot oil and fry until golden on both sides.\n4. Serve with 18% sour cream."
+      }
+    }
   },
   {
     "title": "Risotto z pieczarkami i parmezanem",
@@ -797,7 +911,13 @@
         "unit": "g",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Mushroom and Parmesan Risotto",
+        "instructions": "1. Sauté onion and mushrooms in a pan.\n2. Add rice and toast for 2 minutes until translucent.\n3. Gradually add hot water a ladle at a time, stirring continuously.\n4. Once the rice is tender, remove from heat and stir in butter and grated Parmesan."
+      }
+    }
   },
   {
     "title": "Stek z antrykotu z czosnkiem i masłem",
@@ -831,7 +951,13 @@
         "unit": "g",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Garlic Butter Ribeye Steak",
+        "instructions": "1. Take the steak out of the fridge ahead of cooking, pat dry, and season with salt.\n2. Sear in a blazing hot pan for 2.5 minutes per side.\n3. Add butter and garlic near the end to baste.\n4. Rest on a cutting board for 5 minutes before slicing."
+      }
+    }
   },
   {
     "title": "Quesadilla z kurczakiem i serem",
@@ -871,7 +997,13 @@
         "unit": "g",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Chicken and Cheese Quesadilla",
+        "instructions": "1. Slice the chicken into strips, season with paprika, and pan-fry.\n2. Layer chicken, sweet corn, and Gouda slices onto a tortilla.\n3. Fold in half and toast on a dry skillet on both sides until the cheese melts."
+      }
+    }
   },
   {
     "title": "Tradycyjny kotlet schabowy z ziemniakami",
@@ -911,7 +1043,13 @@
         "unit": "ml",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Traditional Breaded Pork Cutlet with Potatoes",
+        "instructions": "1. Pound the pork loin thin and season with salt and pepper.\n2. Coat in flour and beaten egg.\n3. Fry in hot oil until golden brown.\n4. Serve with boiled potatoes."
+      }
+    }
   },
   {
     "title": "Hummus klasyczny z ciecierzycy",
@@ -951,7 +1089,13 @@
         "unit": "g",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Classic Chickpea Hummus",
+        "instructions": "1. Place chickpeas in a blender with garlic, lemon juice, and salt.\n2. Blend while slowly streaming in olive oil until smooth and fluffy.\n3. Serve drizzled with olive oil."
+      }
+    }
   },
   {
     "title": "Smoothie truskawkowo-bananowe",
@@ -985,7 +1129,13 @@
         "unit": "g",
         "isOptional": true
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Strawberry Banana Smoothie",
+        "instructions": "1. Peel and slice the bananas.\n2. Wash the strawberries.\n3. Place the fruit in a blender, pour in milk, and blend until smooth."
+      }
+    }
   },
   {
     "title": "Chrupiące gofry biszkoptowe",
@@ -1025,7 +1175,13 @@
         "unit": "g",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Crispy Sponge Waffles",
+        "instructions": "1. Whisk flour, milk, eggs, sugar, and oil into a smooth batter.\n2. Bake in a preheated waffle iron for 4-5 minutes until golden and crisp."
+      }
+    }
   },
   {
     "title": "Chili con Carne z wołowiną",
@@ -1065,7 +1221,13 @@
         "unit": "g",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Beef Chili con Carne",
+        "instructions": "1. Sauté onion and garlic, then add ground beef and brown.\n2. Stir in tomatoes and smoked paprika and simmer for 20 minutes.\n3. Add canned sweet corn and cook for another 10 minutes."
+      }
+    }
   },
   {
     "title": "Wilgotny domowy chlebek bananowy",
@@ -1105,7 +1267,13 @@
         "unit": "g",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Moist Homemade Banana Bread",
+        "instructions": "1. Mash the bananas with a fork.\n2. Mix in butter, egg, and flour.\n3. Add cinnamon and fold together gently.\n4. Bake in a loaf pan at 180°C for about 50 minutes."
+      }
+    }
   },
   {
     "title": "Dorsz w panierce z frytkami",
@@ -1145,7 +1313,13 @@
         "unit": "szt.",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Breaded Cod with Fries",
+        "instructions": "1. Bake the fries in the oven at 200°C for 20 minutes.\n2. Cut the cod fillet, salt it, and coat in flour and egg.\n3. Fry in hot oil until golden and serve with lemon."
+      }
+    }
   },
   {
     "title": "Klasyczna sałatka Caprese z pesto",
@@ -1185,7 +1359,13 @@
         "unit": "ml",
         "isOptional": true
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Classic Caprese Salad with Pesto",
+        "instructions": "1. Slice the tomatoes and mozzarella.\n2. Arrange alternating slices on a plate.\n3. Season with pepper and salt, garnish with basil, and drizzle with olive oil and balsamic vinegar."
+      }
+    }
   },
   {
     "title": "Chrupiąca włoska Bruschetta z pomidorami",
@@ -1225,7 +1405,13 @@
         "unit": "ml",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Crispy Italian Tomato Bruschetta",
+        "instructions": "1. Slice the baguette and toast until crisp.\n2. Rub the warm slices with garlic.\n3. Dice the tomatoes and toss with basil, olive oil, and salt.\n4. Spoon the tomato mixture over the toasted bread."
+      }
+    }
   },
   {
     "title": "Tradycyjne kotlety mielone",
@@ -1265,7 +1451,13 @@
         "unit": "g",
         "isOptional": true
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Traditional Polish Meat Patties",
+        "instructions": "1. Sauté chopped onion in butter until golden.\n2. Mix ground meat with egg, sautéed onion, salt, and pepper.\n3. Shape into oval patties.\n4. Fry in hot oil for about 5 minutes per side."
+      }
+    }
   },
   {
     "title": "Pieczone piersi z kurczaka w papryce",
@@ -1299,7 +1491,13 @@
         "unit": "szt.",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Paprika Baked Chicken Breasts",
+        "instructions": "1. Rub the chicken with a marinade of olive oil, garlic, salt, and paprika.\n2. Arrange in a baking dish.\n3. Bake at 190°C for 30 minutes."
+      }
+    }
   },
   {
     "title": "Zupa krem z zielonych brokułów",
@@ -1339,7 +1537,13 @@
         "unit": "szt.",
         "isOptional": true
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Cream of Green Broccoli Soup",
+        "instructions": "1. Place broccoli florets and diced potatoes in a pot and cover with lightly salted water.\n2. Simmer until tender, about 12 minutes.\n3. Blend until smooth, stirring in 18% sour cream and butter.\n4. Serve with baguette."
+      }
+    }
   },
   {
     "title": "Fit wrap z tuńczykiem i świeżymi warzywami",
@@ -1379,7 +1583,13 @@
         "unit": "g",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Fit Tuna and Fresh Veggie Wrap",
+        "instructions": "1. Drain the tuna and mix with mayonnaise.\n2. Briefly warm the tortilla in a skillet.\n3. Layer baby spinach, cucumber slices, tomato, and tuna on the tortilla.\n4. Roll up tightly."
+      }
+    }
   },
   {
     "title": "Zapiekanka makaronowa z kurczakiem i brokułem",
@@ -1419,7 +1629,13 @@
         "unit": "szt.",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Chicken and Broccoli Pasta Bake",
+        "instructions": "1. Parboil the pasta and broccoli florets until al dente.\n2. Cube and sauté the chicken.\n3. Combine pasta, broccoli, chicken, and sour cream in a baking dish.\n4. Top with Gouda slices and bake at 180°C for 20 minutes."
+      }
+    }
   },
   {
     "title": "Szybki makaron z cukinią i czosnkiem",
@@ -1459,7 +1675,13 @@
         "unit": "g",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Quick Garlic Zucchini Pasta",
+        "instructions": "1. Cook spaghetti in salted water.\n2. Slice zucchini into thin half-moons and thinly slice the garlic.\n3. Sauté garlic and zucchini in olive oil for 4 minutes.\n4. Toss with pasta and top with Parmesan."
+      }
+    }
   },
   {
     "title": "Brownie czekoladowe z chrupiącą skórką",
@@ -1505,7 +1727,13 @@
         "unit": "g",
         "isOptional": true
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Fudgy Chocolate Brownies with Crackly Top",
+        "instructions": "1. Melt the chocolate together with butter.\n2. Beat eggs and sugar together.\n3. Fold in the cooled chocolate, flour, and chopped walnuts.\n4. Bake in a pan at 170°C for about 22-25 minutes."
+      }
+    }
   },
   {
     "title": "Delikatne muffinki z borówkami",
@@ -1545,7 +1773,13 @@
         "unit": "ml",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Tender Blueberry Muffins",
+        "instructions": "1. Combine flour and sugar in one bowl, and egg, yogurt, and oil in another.\n2. Combine the wet and dry ingredients and stir just until blended.\n3. Fold in blueberries and bake in muffin liners at 190°C for 20 minutes."
+      }
+    }
   },
   {
     "title": "Chrupiące pieczone tofu w sosie sojowym",
@@ -1579,7 +1813,13 @@
         "unit": "szt.",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Crispy Soy-Glazed Baked Tofu",
+        "instructions": "1. Press the tofu and cut into cubes.\n2. Toss with soy sauce, olive oil, and garlic.\n3. Bake at 200°C for 20 minutes until crispy."
+      }
+    }
   },
   {
     "title": "Kasza gryczana z pieczarkami i cebulką",
@@ -1613,7 +1853,13 @@
         "unit": "g",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Buckwheat Groats with Mushrooms and Onion",
+        "instructions": "1. Cook the buckwheat groats in salted water.\n2. Melt butter in a pan and sauté chopped onion and mushrooms.\n3. Toss the cooked buckwheat into the pan, stir, and season with salt."
+      }
+    }
   },
   {
     "title": "Aromatyczna szarlotka z cynamonem",
@@ -1653,7 +1899,13 @@
         "unit": "szt.",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Aromatic Cinnamon Apple Pie",
+        "instructions": "1. Knead flour, cold butter, egg, and sugar into a pastry dough.\n2. Peel and dice the apples, then toss with cinnamon.\n3. Press dough into a baking pan, add the apples, and bake at 180°C for 45 minutes."
+      }
+    }
   },
   {
     "title": "Lekka sałatka z tuńczykiem i jajkiem",
@@ -1693,7 +1945,13 @@
         "unit": "ml",
         "isOptional": true
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Light Tuna and Egg Salad",
+        "instructions": "1. Hard-boil the eggs, cool, and quarter them.\n2. Arrange baby spinach, tuna, and sweet corn in a salad bowl.\n3. Top with egg quarters, drizzle with olive oil, and season with pepper."
+      }
+    }
   },
   {
     "title": "Klasyczne tosty z serem i szynką",
@@ -1727,7 +1985,13 @@
         "unit": "g",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Classic Ham and Cheese Toasties",
+        "instructions": "1. Lightly butter the bread slices.\n2. Layer Gouda cheese and ham inside.\n3. Toast in a sandwich press or skillet until the cheese melts."
+      }
+    }
   },
   {
     "title": "Szybki omlet ze szpinakiem",
@@ -1761,7 +2025,13 @@
         "unit": "g",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Quick Spinach Omelette",
+        "instructions": "1. Briefly wilt the spinach in a skillet with a little butter and garlic.\n2. Whisk eggs with milk, salt, and pepper, then pour into the pan.\n3. Cover and cook over low heat for about 4-5 minutes."
+      }
+    }
   },
   {
     "title": "Domowy sos czosnkowy z jogurtem",
@@ -1795,7 +2065,13 @@
         "unit": "g",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Homemade Yogurt Garlic Sauce",
+        "instructions": "1. Mix plain yogurt and mayonnaise in a small bowl.\n2. Press garlic into the bowl and stir.\n3. Season with salt, pepper, and lemon juice."
+      }
+    }
   },
   {
     "title": "Pieczone ziemniaczki z czosnkiem",
@@ -1829,7 +2105,13 @@
         "unit": "szt.",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Garlic Roasted Potato Wedges",
+        "instructions": "1. Wash the potatoes and cut into quarters.\n2. Toss with olive oil, salt, pepper, smoked paprika, and garlic.\n3. Roast at 210°C for 35 minutes."
+      }
+    }
   },
   {
     "title": "Miska mocy z awokado i jajkiem",
@@ -1869,6 +2151,12 @@
         "unit": "ml",
         "isOptional": false
       }
-    ]
+    ],
+    "translations": {
+      "en": {
+        "title": "Avocado and Soft-Boiled Egg Power Bowl",
+        "instructions": "1. Soft-boil the egg for 6 minutes and peel.\n2. Arrange fresh spinach, sliced avocado, and cucumber in a bowl.\n3. Place the halved egg in the center and drizzle with olive oil."
+      }
+    }
   }
 ]

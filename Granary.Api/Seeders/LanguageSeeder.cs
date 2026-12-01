@@ -26,85 +26,39 @@ namespace Granary.Api.Seeders
         {
             try
             {
-                if (!await _context.Languages.AnyAsync())
+                if (await _context.Languages.AnyAsync())
                 {
-                    var languagesPath = ResolveFilePath("Languages.json");
-                    _logger.LogInformation("Wczytywanie języków ze ścieżki: {Path}", languagesPath);
-
-                    var json = await File.ReadAllTextAsync(languagesPath);
-                    var languagesData = JsonSerializer.Deserialize<List<LanguageSeedModel>>(json, CaseInsensitiveJsonOptions);
-
-                    if (languagesData is { Count: > 0 })
-                    {
-                        var languages = languagesData.Select(l => new Language
-                        {
-                            Id = Guid.NewGuid(),
-                            Code = l.Code,
-                            Name = l.Name,
-                            FlagEmoji = l.FlagEmoji,
-                            IsActive = l.IsActive,
-                            IsDefault = l.IsDefault,
-                            DisplayOrder = l.DisplayOrder
-                        }).ToList();
-
-                        await _context.Languages.AddRangeAsync(languages);
-                        await _context.SaveChangesAsync();
-                        _logger.LogInformation("Pomyślnie zaseedowano {Count} języków.", languages.Count);
-                    }
+                    return;
                 }
 
-                var allLanguages = await _context.Languages.ToListAsync();
+                var languagesPath = ResolveFilePath("languages.json");
+                _logger.LogInformation("Wczytywanie języków ze ścieżki: {Path}", languagesPath);
 
-                foreach (var lang in allLanguages)
+                var json = await File.ReadAllTextAsync(languagesPath);
+                var languagesData = JsonSerializer.Deserialize<List<LanguageSeedModel>>(json, CaseInsensitiveJsonOptions);
+
+                if (languagesData is { Count: > 0 })
                 {
-                    var normalizedCode = lang.Code.ToLowerInvariant();
-                    var fileName = string.Equals(normalizedCode, "pl", StringComparison.Ordinal)
-                        ? "UiTranslations.json"
-                        : $"UiTranslations_{normalizedCode}.json";
-
-                    string translationsPath;
-                    try
+                    var languages = languagesData.Select(l => new Language
                     {
-                        translationsPath = ResolveFilePath(fileName);
-                    }
-                    catch (FileNotFoundException)
-                    {
-                        _logger.LogWarning("Brak dedykowanego pliku tłumaczeń {File} dla języka {Lang} - tłumaczenia zostaną uzupełnione przez AI.", fileName, lang.Code);
-                        continue;
-                    }
+                        Id = Guid.NewGuid(),
+                        Code = l.Code,
+                        Name = l.Name,
+                        FlagEmoji = l.FlagEmoji,
+                        IsActive = l.IsActive,
+                        IsDefault = l.IsDefault,
+                        DisplayOrder = l.DisplayOrder
+                    }).ToList();
 
-                    var json = await File.ReadAllTextAsync(translationsPath);
-                    var translationsData = JsonSerializer.Deserialize<List<TranslationSeedModel>>(json, CaseInsensitiveJsonOptions);
-
-                    if (translationsData is { Count: > 0 })
-                    {
-                        var existingKeys = await _context.UiTranslations
-                            .Where(t => t.LanguageId == lang.Id)
-                            .Select(t => t.Key)
-                            .ToHashSetAsync();
-
-                        var newTranslations = translationsData
-                            .Where(t => !existingKeys.Contains(t.Key))
-                            .Select(t => new UiTranslation
-                            {
-                                Id = Guid.NewGuid(),
-                                Key = t.Key,
-                                Value = t.Value,
-                                LanguageId = lang.Id
-                            }).ToList();
-
-                        if (newTranslations.Count > 0)
-                        {
-                            await _context.UiTranslations.AddRangeAsync(newTranslations);
-                            await _context.SaveChangesAsync();
-                            _logger.LogInformation("Dopisano {Count} nowych tłumaczeń dla języka {Lang} ({Name}).", newTranslations.Count, lang.Code, lang.Name);
-                        }
-                    }
+                    await _context.Languages.AddRangeAsync(languages);
+                    await _context.SaveChangesAsync();
+                    _logger.LogInformation("Pomyślnie zaseedowano {Count} języków.", languages.Count);
                 }
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Wystąpił błąd podczas seedowania języków i tłumaczeń.");
+                _logger.LogCritical(ex, "Krytyczny błąd podczas seedowania języków.");
+                throw;
             }
         }
 
@@ -119,8 +73,5 @@ namespace Granary.Api.Seeders
 
         [method: JsonConstructor]
         private sealed record LanguageSeedModel(string Code, string Name, string FlagEmoji, bool IsActive, bool IsDefault, int DisplayOrder);
-
-        [method: JsonConstructor]
-        private sealed record TranslationSeedModel(string Key, string Value);
     }
 }

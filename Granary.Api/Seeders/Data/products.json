@@ -4,524 +4,749 @@
     "categorySlug": "dairy",
     "imageUrl": "https://images.unsplash.com/photo-1550583724-b2692b85b150?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "ml",
-    "defaultShelfLifeDays": 7
+    "defaultShelfLifeDays": 7,
+    "translations": {
+      "en": "Whole Milk 3.2%"
+    }
   },
   {
     "name": "Masło ekstra 82%",
     "categorySlug": "dairy",
     "imageUrl": "https://images.unsplash.com/photo-1589985270826-4b7bb135bc9d?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 21
+    "defaultShelfLifeDays": 21,
+    "translations": {
+      "en": "Unsalted Butter 82%"
+    }
   },
   {
     "name": "Ser Gouda w plastrach",
     "categorySlug": "dairy",
     "imageUrl": "https://images.unsplash.com/photo-1618160702438-9b02ab6515c9?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "szt.",
-    "defaultShelfLifeDays": 28
+    "defaultShelfLifeDays": 28,
+    "translations": {
+      "en": "Sliced Gouda Cheese"
+    }
   },
   {
     "name": "Twaróg półtłusty",
     "categorySlug": "dairy",
     "imageUrl": "https://images.unsplash.com/photo-1559561853-08451507cbe7?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 10
+    "defaultShelfLifeDays": 10,
+    "translations": {
+      "en": "Semi-skimmed Quark"
+    }
   },
   {
     "name": "Jogurt naturalny",
     "categorySlug": "dairy",
     "imageUrl": "https://images.unsplash.com/photo-1488477181946-6428a0291777?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 14
+    "defaultShelfLifeDays": 14,
+    "translations": {
+      "en": "Plain Yogurt"
+    }
   },
   {
     "name": "Śmietana 18%",
     "categorySlug": "dairy",
     "imageUrl": "https://images.unsplash.com/photo-1576186726580-a816e8b12896?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 14
+    "defaultShelfLifeDays": 14,
+    "translations": {
+      "en": "Sour Cream 18%"
+    }
   },
   {
     "name": "Ser Mozzarella",
     "categorySlug": "dairy",
     "imageUrl": "https://images.unsplash.com/photo-1592417817098-8f3d6910985b?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 14
+    "defaultShelfLifeDays": 14,
+    "translations": {
+      "en": "Mozzarella Cheese"
+    }
   },
   {
     "name": "Jaja ściółkowe M",
     "categorySlug": "dairy",
     "imageUrl": "https://images.unsplash.com/photo-1582722872445-44dc5f7e3c8f?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "szt.",
-    "defaultShelfLifeDays": 21
+    "defaultShelfLifeDays": 21,
+    "translations": {
+      "en": "Barn Eggs (M)"
+    }
   },
   {
     "name": "Kefir naturalny",
     "categorySlug": "dairy",
     "imageUrl": "https://images.unsplash.com/photo-1563636619-e9143da7973b?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "ml",
-    "defaultShelfLifeDays": 14
+    "defaultShelfLifeDays": 14,
+    "translations": {
+      "en": "Plain Kefir"
+    }
   },
   {
     "name": "Ser Parmigiano Reggiano",
     "categorySlug": "dairy",
     "imageUrl": "https://images.unsplash.com/photo-1452195100486-9cc805987862?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 45
+    "defaultShelfLifeDays": 45,
+    "translations": {
+      "en": "Parmigiano Reggiano Cheese"
+    }
   },
   {
     "name": "Mleko owsiane Barista",
     "categorySlug": "dairy",
     "imageUrl": "https://images.unsplash.com/photo-1556881286-fc6915169721?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "ml",
-    "defaultShelfLifeDays": 180
+    "defaultShelfLifeDays": 180,
+    "translations": {
+      "en": "Barista Oat Milk"
+    }
   },
   {
     "name": "Tofu naturalne",
     "categorySlug": "dairy",
     "imageUrl": "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 30
+    "defaultShelfLifeDays": 30,
+    "translations": {
+      "en": "Firm Plain Tofu"
+    }
   },
   {
     "name": "Serek wiejski ziarnisty",
     "categorySlug": "dairy",
     "imageUrl": "https://images.unsplash.com/photo-1559561853-08451507cbe7?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 12
+    "defaultShelfLifeDays": 12,
+    "translations": {
+      "en": "Cottage Cheese"
+    }
   },
   {
     "name": "Chleb pszenno-żytni",
     "categorySlug": "bakery",
     "imageUrl": "https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "szt.",
-    "defaultShelfLifeDays": 4
+    "defaultShelfLifeDays": 4,
+    "translations": {
+      "en": "Wheat-Rye Bread"
+    }
   },
   {
     "name": "Bułka kajzerka",
     "categorySlug": "bakery",
     "imageUrl": "https://images.unsplash.com/photo-1586444248902-2f64eddc13df?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "szt.",
-    "defaultShelfLifeDays": 2
+    "defaultShelfLifeDays": 2,
+    "translations": {
+      "en": "Kaiser Roll"
+    }
   },
   {
     "name": "Bagietka francuska",
     "categorySlug": "bakery",
     "imageUrl": "https://images.unsplash.com/photo-1549931319-a545dcf3bc73?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "szt.",
-    "defaultShelfLifeDays": 2
+    "defaultShelfLifeDays": 2,
+    "translations": {
+      "en": "French Baguette"
+    }
   },
   {
     "name": "Rogalik maślany (Croissant)",
     "categorySlug": "bakery",
     "imageUrl": "https://images.unsplash.com/photo-1555507036-ab1f4038808a?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "szt.",
-    "defaultShelfLifeDays": 2
+    "defaultShelfLifeDays": 2,
+    "translations": {
+      "en": "Butter Croissant"
+    }
   },
   {
     "name": "Chleb tostowy",
     "categorySlug": "bakery",
     "imageUrl": "https://images.unsplash.com/photo-1525351484163-7529414344d8?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "szt.",
-    "defaultShelfLifeDays": 10
+    "defaultShelfLifeDays": 10,
+    "translations": {
+      "en": "Sandwich Toast Bread"
+    }
   },
   {
     "name": "Chleb żytni na zakwasie",
     "categorySlug": "bakery",
     "imageUrl": "https://images.unsplash.com/photo-1589367920969-ab8e050bbb04?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "szt.",
-    "defaultShelfLifeDays": 6
+    "defaultShelfLifeDays": 6,
+    "translations": {
+      "en": "Rye Sourdough Bread"
+    }
   },
   {
     "name": "Tortille pszenne",
     "categorySlug": "bakery",
     "imageUrl": "https://images.unsplash.com/photo-1565299585323-38d6b0865b47?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "szt.",
-    "defaultShelfLifeDays": 30
+    "defaultShelfLifeDays": 30,
+    "translations": {
+      "en": "Wheat Tortillas"
+    }
   },
   {
     "name": "Bułki do burgerów",
     "categorySlug": "bakery",
     "imageUrl": "https://images.unsplash.com/photo-1568901346375-23c9450c58cd?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "szt.",
-    "defaultShelfLifeDays": 7
+    "defaultShelfLifeDays": 7,
+    "translations": {
+      "en": "Burger Buns"
+    }
   },
   {
     "name": "Jabłka Jonagold",
     "categorySlug": "fruits",
     "imageUrl": "https://images.unsplash.com/photo-1560806887-1e4cd0b6cbd6?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 14
+    "defaultShelfLifeDays": 14,
+    "translations": {
+      "en": "Jonagold Apples"
+    }
   },
   {
     "name": "Banany",
     "categorySlug": "fruits",
     "imageUrl": "https://images.unsplash.com/photo-1571771894821-ce9b6c11b08e?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "szt.",
-    "defaultShelfLifeDays": 6
+    "defaultShelfLifeDays": 6,
+    "translations": {
+      "en": "Bananas"
+    }
   },
   {
     "name": "Cytryny",
     "categorySlug": "fruits",
     "imageUrl": "https://images.unsplash.com/photo-1533038590840-1cde6e668a91?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "szt.",
-    "defaultShelfLifeDays": 21
+    "defaultShelfLifeDays": 21,
+    "translations": {
+      "en": "Lemons"
+    }
   },
   {
     "name": "Truskawki świeże",
     "categorySlug": "fruits",
     "imageUrl": "https://images.unsplash.com/photo-1464965911861-746a04b4bca6?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 4
+    "defaultShelfLifeDays": 4,
+    "translations": {
+      "en": "Fresh Strawberries"
+    }
   },
   {
     "name": "Borówki amerykańskie",
     "categorySlug": "fruits",
     "imageUrl": "https://images.unsplash.com/photo-1498557850523-fd3d118b962e?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 7
+    "defaultShelfLifeDays": 7,
+    "translations": {
+      "en": "Blueberries"
+    }
   },
   {
     "name": "Awokado Hass",
     "categorySlug": "fruits",
     "imageUrl": "https://images.unsplash.com/photo-1523049673857-eb18f1d7b578?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "szt.",
-    "defaultShelfLifeDays": 5
+    "defaultShelfLifeDays": 5,
+    "translations": {
+      "en": "Hass Avocado"
+    }
   },
   {
     "name": "Ziemniaki myte",
     "categorySlug": "vegetables",
     "imageUrl": "https://images.unsplash.com/photo-1518977676601-b53f82aba655?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 30
+    "defaultShelfLifeDays": 30,
+    "translations": {
+      "en": "Washed Potatoes"
+    }
   },
   {
     "name": "Pomidory malinowe",
     "categorySlug": "vegetables",
     "imageUrl": "https://images.unsplash.com/photo-1592924357228-91a4daadcfea?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 7
+    "defaultShelfLifeDays": 7,
+    "translations": {
+      "en": "Heirloom Pink Tomatoes"
+    }
   },
   {
     "name": "Ogórek zielony szklarniowy",
     "categorySlug": "vegetables",
     "imageUrl": "https://images.unsplash.com/photo-1449300079323-02e209d9d3a6?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 7
+    "defaultShelfLifeDays": 7,
+    "translations": {
+      "en": "Green Cucumber"
+    }
   },
   {
     "name": "Cebula żółta",
     "categorySlug": "vegetables",
     "imageUrl": "https://images.unsplash.com/photo-1508747703725-719777637510?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 30
+    "defaultShelfLifeDays": 30,
+    "translations": {
+      "en": "Yellow Onion"
+    }
   },
   {
     "name": "Czosnek główka",
     "categorySlug": "vegetables",
     "imageUrl": "https://images.unsplash.com/photo-1540148426945-6cf22a6b2383?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "szt.",
-    "defaultShelfLifeDays": 45
+    "defaultShelfLifeDays": 45,
+    "translations": {
+      "en": "Garlic Bulb"
+    }
   },
   {
     "name": "Papryka czerwona słodka",
     "categorySlug": "vegetables",
     "imageUrl": "https://images.unsplash.com/photo-1563565375-f3fdfdbefa83?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 10
+    "defaultShelfLifeDays": 10,
+    "translations": {
+      "en": "Red Bell Pepper"
+    }
   },
   {
     "name": "Brokuł świeży",
     "categorySlug": "vegetables",
     "imageUrl": "https://images.unsplash.com/photo-1459411621453-7b03977f4bfc?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "szt.",
-    "defaultShelfLifeDays": 6
+    "defaultShelfLifeDays": 6,
+    "translations": {
+      "en": "Fresh Broccoli"
+    }
   },
   {
     "name": "Szpinak baby w liściach",
     "categorySlug": "vegetables",
     "imageUrl": "https://images.unsplash.com/photo-1576045057995-568f588f82fb?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 5
+    "defaultShelfLifeDays": 5,
+    "translations": {
+      "en": "Baby Spinach Leaves"
+    }
   },
   {
     "name": "Pieczarki białe",
     "categorySlug": "vegetables",
     "imageUrl": "https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 6
+    "defaultShelfLifeDays": 6,
+    "translations": {
+      "en": "White Button Mushrooms"
+    }
   },
   {
     "name": "Cukinia zielona",
     "categorySlug": "vegetables",
     "imageUrl": "https://images.unsplash.com/photo-1563252722-65a0b779b699?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 9
+    "defaultShelfLifeDays": 9,
+    "translations": {
+      "en": "Green Zucchini"
+    }
   },
   {
     "name": "Bazylia świeża w doniczce",
     "categorySlug": "vegetables",
     "imageUrl": "https://images.unsplash.com/photo-1618164435735-413d3b066c9a?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "szt.",
-    "defaultShelfLifeDays": 10
+    "defaultShelfLifeDays": 10,
+    "translations": {
+      "en": "Fresh Potted Basil"
+    }
   },
   {
     "name": "Filet z piersi kurczaka",
     "categorySlug": "meat",
     "imageUrl": "https://images.unsplash.com/photo-1604503468506-a8da13d82791?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 4
+    "defaultShelfLifeDays": 4,
+    "translations": {
+      "en": "Chicken Breast Fillet"
+    }
   },
   {
     "name": "Mielone mięso wołowe",
     "categorySlug": "meat",
     "imageUrl": "https://images.unsplash.com/photo-1588168333986-5078d3ae3976?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 3
+    "defaultShelfLifeDays": 3,
+    "translations": {
+      "en": "Ground Beef"
+    }
   },
   {
     "name": "Schab wieprzowy bez kości",
     "categorySlug": "meat",
     "imageUrl": "https://images.unsplash.com/photo-1432139555190-58524dae6a55?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 4
+    "defaultShelfLifeDays": 4,
+    "translations": {
+      "en": "Boneless Pork Loin"
+    }
   },
   {
     "name": "Stek z antrykotu wołowego",
     "categorySlug": "meat",
     "imageUrl": "https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 5
+    "defaultShelfLifeDays": 5,
+    "translations": {
+      "en": "Beef Ribeye Steak"
+    }
   },
   {
     "name": "Boczek wędzony w plastrach",
     "categorySlug": "meat",
     "imageUrl": "https://images.unsplash.com/photo-1606851094655-b2593a9af63f?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 18
+    "defaultShelfLifeDays": 18,
+    "translations": {
+      "en": "Sliced Smoked Bacon"
+    }
   },
   {
     "name": "Szynka konserwowa",
     "categorySlug": "meat",
     "imageUrl": "https://images.unsplash.com/photo-1528735602780-2552fd46c7af?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "szt.",
-    "defaultShelfLifeDays": 12
+    "defaultShelfLifeDays": 12,
+    "translations": {
+      "en": "Cooked Deli Ham"
+    }
   },
   {
     "name": "Świeży filet z łososia atlantyckiego",
     "categorySlug": "fish",
     "imageUrl": "https://images.unsplash.com/photo-1519708227418-c8fd9a32b7a2?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 3
+    "defaultShelfLifeDays": 3,
+    "translations": {
+      "en": "Fresh Atlantic Salmon Fillet"
+    }
   },
   {
     "name": "Filet z dorsza bałtyckiego",
     "categorySlug": "fish",
     "imageUrl": "https://images.unsplash.com/photo-1534422298391-e4f8c172dddb?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 3
+    "defaultShelfLifeDays": 3,
+    "translations": {
+      "en": "Baltic Cod Fillet"
+    }
   },
   {
     "name": "Krewetki tygrysie",
     "categorySlug": "fish",
     "imageUrl": "https://images.unsplash.com/photo-1565680018434-b513d5e5fd47?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 4
+    "defaultShelfLifeDays": 4,
+    "translations": {
+      "en": "Tiger Prawns"
+    }
   },
   {
     "name": "Tuńczyk w kawałkach w oliwie",
     "categorySlug": "fish",
     "imageUrl": "https://images.unsplash.com/photo-1599084993091-1cb5c0721cc6?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "szt.",
-    "defaultShelfLifeDays": 365
+    "defaultShelfLifeDays": 365,
+    "translations": {
+      "en": "Tuna Chunks in Olive Oil"
+    }
   },
   {
     "name": "Ryż biały jaśminowy",
     "categorySlug": "pantry",
     "imageUrl": "https://images.unsplash.com/photo-1586201375761-83865001e31c?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 365
+    "defaultShelfLifeDays": 365,
+    "translations": {
+      "en": "White Jasmine Rice"
+    }
   },
   {
     "name": "Makaron spaghetti 500g",
     "categorySlug": "pantry",
     "imageUrl": "https://images.unsplash.com/photo-1551462147-ff29053bfc14?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 365
+    "defaultShelfLifeDays": 365,
+    "translations": {
+      "en": "Spaghetti Pasta 500g"
+    }
   },
   {
     "name": "Makaron penne z semoliny",
     "categorySlug": "pantry",
     "imageUrl": "https://images.unsplash.com/photo-1621996346565-e3d5d6281724?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 365
+    "defaultShelfLifeDays": 365,
+    "translations": {
+      "en": "Semolina Penne Pasta"
+    }
   },
   {
     "name": "Mąka pszenna typ 500",
     "categorySlug": "pantry",
     "imageUrl": "https://images.unsplash.com/photo-1509440159596-0249088772ff?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 180
+    "defaultShelfLifeDays": 180,
+    "translations": {
+      "en": "All-Purpose Wheat Flour"
+    }
   },
   {
     "name": "Cukier biały kryształ",
     "categorySlug": "pantry",
     "imageUrl": "https://images.unsplash.com/photo-1581441363689-1f3c3c414635?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 730
+    "defaultShelfLifeDays": 730,
+    "translations": {
+      "en": "Granulated White Sugar"
+    }
   },
   {
     "name": "Oliwa z oliwek Extra Virgin",
     "categorySlug": "pantry",
     "imageUrl": "https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "ml",
-    "defaultShelfLifeDays": 365
+    "defaultShelfLifeDays": 365,
+    "translations": {
+      "en": "Extra Virgin Olive Oil"
+    }
   },
   {
     "name": "Olej rzepakowy uniwersalny",
     "categorySlug": "pantry",
     "imageUrl": "https://images.unsplash.com/photo-1533089860892-a7c6f0a88666?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "ml",
-    "defaultShelfLifeDays": 365
+    "defaultShelfLifeDays": 365,
+    "translations": {
+      "en": "All-Purpose Rapeseed Oil"
+    }
   },
   {
     "name": "Kasza gryczana prażona",
     "categorySlug": "pantry",
     "imageUrl": "https://images.unsplash.com/photo-1586201375761-83865001e31c?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 240
+    "defaultShelfLifeDays": 240,
+    "translations": {
+      "en": "Roasted Buckwheat Groats"
+    }
   },
   {
     "name": "Płatki owsiane górskie",
     "categorySlug": "pantry",
     "imageUrl": "https://images.unsplash.com/photo-1586495777744-4413f21062fa?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 180
+    "defaultShelfLifeDays": 180,
+    "translations": {
+      "en": "Rolled Oats"
+    }
   },
   {
     "name": "Pomidory krojone w puszce",
     "categorySlug": "pantry",
     "imageUrl": "https://images.unsplash.com/photo-1592924357228-91a4daadcfea?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 730
+    "defaultShelfLifeDays": 730,
+    "translations": {
+      "en": "Canned Diced Tomatoes"
+    }
   },
   {
     "name": "Ciecierzyca gotowana w słoiku",
     "categorySlug": "pantry",
     "imageUrl": "https://images.unsplash.com/photo-1515543237350-b3eea1ec8082?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 365
+    "defaultShelfLifeDays": 365,
+    "translations": {
+      "en": "Cooked Chickpeas (Jar)"
+    }
   },
   {
     "name": "Miód pszczeli",
     "categorySlug": "pantry",
     "imageUrl": "https://images.unsplash.com/photo-1587049352851-8d4e89133924?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 730
+    "defaultShelfLifeDays": 730,
+    "translations": {
+      "en": "Natural Honey"
+    }
   },
   {
     "name": "Oliwki czarne drylowane",
     "categorySlug": "pantry",
     "imageUrl": "https://images.unsplash.com/photo-1563245372-f21724e3856d?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 365
+    "defaultShelfLifeDays": 365,
+    "translations": {
+      "en": "Pitted Black Olives"
+    }
   },
   {
     "name": "Kukurydza słodka konserwowa",
     "categorySlug": "pantry",
     "imageUrl": "https://images.unsplash.com/photo-1551754655-cd27e38d2076?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 730
+    "defaultShelfLifeDays": 730,
+    "translations": {
+      "en": "Canned Sweet Corn"
+    }
   },
   {
     "name": "Ketchup łagodny",
     "categorySlug": "sauces",
     "imageUrl": "https://images.unsplash.com/photo-1582293041079-7814c2f12063?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 180
+    "defaultShelfLifeDays": 180,
+    "translations": {
+      "en": "Mild Ketchup"
+    }
   },
   {
     "name": "Majonez tradycyjny",
     "categorySlug": "sauces",
     "imageUrl": "https://images.unsplash.com/photo-1576186726580-a816e8b12896?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 90
+    "defaultShelfLifeDays": 90,
+    "translations": {
+      "en": "Traditional Mayonnaise"
+    }
   },
   {
     "name": "Sos sojowy jasny",
     "categorySlug": "sauces",
     "imageUrl": "https://images.unsplash.com/photo-1584278860047-22db9ff82bed?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "ml",
-    "defaultShelfLifeDays": 365
+    "defaultShelfLifeDays": 365,
+    "translations": {
+      "en": "Light Soy Sauce"
+    }
   },
   {
     "name": "Ocet balsamiczny z Modeny",
     "categorySlug": "sauces",
     "imageUrl": "https://images.unsplash.com/photo-1589301760014-d929f3979dbc?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "ml",
-    "defaultShelfLifeDays": 730
+    "defaultShelfLifeDays": 730,
+    "translations": {
+      "en": "Balsamic Vinegar of Modena"
+    }
   },
   {
     "name": "Pesto alla Genovese",
     "categorySlug": "sauces",
     "imageUrl": "https://images.unsplash.com/photo-1576045057995-568f588f82fb?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 180
+    "defaultShelfLifeDays": 180,
+    "translations": {
+      "en": "Pesto alla Genovese"
+    }
   },
   {
     "name": "Sól morska",
     "categorySlug": "spices",
     "imageUrl": "https://images.unsplash.com/photo-1518110925495-5fe2fda0442c?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 1000
+    "defaultShelfLifeDays": 1000,
+    "translations": {
+      "en": "Sea Salt"
+    }
   },
   {
     "name": "Czarny pieprz ziarnisty",
     "categorySlug": "spices",
     "imageUrl": "https://images.unsplash.com/photo-1509358271058-acd22cc93898?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 730
+    "defaultShelfLifeDays": 730,
+    "translations": {
+      "en": "Black Peppercorns"
+    }
   },
   {
     "name": "Oregano suszone",
     "categorySlug": "spices",
     "imageUrl": "https://images.unsplash.com/photo-1599940824399-b87987ceb72a?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 365
+    "defaultShelfLifeDays": 365,
+    "translations": {
+      "en": "Dried Oregano"
+    }
   },
   {
     "name": "Papryka wędzona słodka",
     "categorySlug": "spices",
     "imageUrl": "https://images.unsplash.com/photo-1596040033229-a9821ebd058d?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 365
+    "defaultShelfLifeDays": 365,
+    "translations": {
+      "en": "Sweet Smoked Paprika"
+    }
   },
   {
     "name": "Cynamon mielony",
     "categorySlug": "spices",
     "imageUrl": "https://images.unsplash.com/photo-1509358271058-acd22cc93898?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 365
+    "defaultShelfLifeDays": 365,
+    "translations": {
+      "en": "Ground Cinnamon"
+    }
   },
   {
     "name": "Frytki do piekarnika karbowane",
     "categorySlug": "frozen",
     "imageUrl": "https://images.unsplash.com/photo-1576107232684-1279f3908594?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 365
+    "defaultShelfLifeDays": 365,
+    "translations": {
+      "en": "Crinkle-Cut Oven Fries"
+    }
   },
   {
     "name": "Czekolada gorzka 70%",
     "categorySlug": "snacks",
     "imageUrl": "https://images.unsplash.com/photo-1548907040-4baa42d10919?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 365
+    "defaultShelfLifeDays": 365,
+    "translations": {
+      "en": "Dark Chocolate 70%"
+    }
   },
   {
     "name": "Orzechy włoskie łuskane",
     "categorySlug": "snacks",
     "imageUrl": "https://images.unsplash.com/photo-1558961363-fa8fdf82db35?auto=format&fit=crop&w=500&q=80",
     "defaultUnit": "g",
-    "defaultShelfLifeDays": 180
+    "defaultShelfLifeDays": 180,
+    "translations": {
+      "en": "Shelled Walnuts"
+    }
   }
 ]

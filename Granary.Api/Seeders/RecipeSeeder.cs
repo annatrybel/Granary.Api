@@ -1,4 +1,4 @@
-﻿using System.Text.Json;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 using Granary.Api.Models;
 using Granary.Api.Models.DatabaseModels;
@@ -26,11 +26,6 @@ namespace Granary.Api.Seeders
 
         public async Task SeedAsync()
         {
-            if (await _context.Recipes.AnyAsync(r => r.CreatedByUserId == null))
-            {
-                return;
-            }
-
             var jsonPath = Path.Combine(AppContext.BaseDirectory, "Seeders", "Data", "recipes.json");
             if (!File.Exists(jsonPath))
             {
@@ -48,97 +43,150 @@ namespace Granary.Api.Seeders
 
             if (seedModels is not { Count: > 0 }) return;
 
-            var existingProducts = await _context.Products.ToListAsync();
-#pragma warning disable CA1304, CA1311, CA1862 // Translated to PostgreSQL LOWER() by EF Core
-            var defaultCategory = await _context.Categories.FirstOrDefaultAsync(c => c.Name.ToLower() == "inne")
-#pragma warning restore CA1304, CA1311, CA1862
-                                  ?? await _context.Categories.FirstOrDefaultAsync();
-            var defaultCategoryId = defaultCategory?.Id ?? Guid.NewGuid();
-
-            var existingRecipes = await _context.Recipes.AsNoTracking().ToListAsync();
-            var existingRecipeMap = existingRecipes.ToDictionary(r => r.Title.Trim(), r => r.Id, StringComparer.OrdinalIgnoreCase);
-
-            var recipesWithIngredients = await _context.RecipeIngredients
+            var existingRecipes = await _context.Recipes
                 .AsNoTracking()
-                .Select(ri => ri.RecipeId)
-                .Distinct()
-                .ToHashSetAsync();
+                .Where(r => r.CreatedByUserId == null)
+                .ToListAsync();
+            var existingRecipeMap = existingRecipes
+                .GroupBy(r => r.Title.Trim(), StringComparer.OrdinalIgnoreCase)
+                .ToDictionary(g => g.Key, g => g.First().Id, StringComparer.OrdinalIgnoreCase);
 
-            foreach (var rModel in seedModels)
+            if (existingRecipes.Count == 0)
             {
-                var trimmedTitle = rModel.Title.Trim();
+                var existingProducts = await _context.Products.ToListAsync();
+#pragma warning disable CA1304, CA1311, CA1862 // Translated to PostgreSQL LOWER() by EF Core
+                var defaultCategory = await _context.Categories.FirstOrDefaultAsync(c => c.Name.ToLower() == "inne")
+#pragma warning restore CA1304, CA1311, CA1862
+                                      ?? await _context.Categories.FirstOrDefaultAsync();
+                var defaultCategoryId = defaultCategory?.Id ?? Guid.NewGuid();
 
-                if (!existingRecipeMap.TryGetValue(trimmedTitle, out var recipeId))
+                var recipesWithIngredients = await _context.RecipeIngredients
+                    .AsNoTracking()
+                    .Select(ri => ri.RecipeId)
+                    .Distinct()
+                    .ToHashSetAsync();
+
+                foreach (var rModel in seedModels)
                 {
-                    recipeId = Guid.NewGuid();
-                    var newRecipe = new RecipeEntity
+                    var trimmedTitle = rModel.Title.Trim();
+
+                    if (!existingRecipeMap.TryGetValue(trimmedTitle, out var recipeId))
                     {
-                        Id = recipeId,
-                        Title = trimmedTitle,
-                        Instructions = rModel.Instructions ?? string.Empty,
-                        PrepTimeMinutes = rModel.PrepTimeMinutes > 0 ? rModel.PrepTimeMinutes : 15,
-                        Servings = rModel.Servings > 0 ? rModel.Servings : 2,
-                        ImageUrl = rModel.ImageUrl,
-                        CreatedAt = DateTime.UtcNow,
-                        CreatedByUserId = null
-                    };
-
-                    _context.Recipes.Add(newRecipe);
-                    existingRecipeMap[trimmedTitle] = recipeId;
-                }
-
-                if (recipesWithIngredients.Contains(recipeId))
-                {
-                    continue;
-                }
-
-                foreach (var ingModel in rModel.Ingredients ?? [])
-                {
-                    var trimmedIngName = (ingModel.ProductName ?? string.Empty).Trim();
-                    var resolvedUnit = string.IsNullOrWhiteSpace(ingModel.Unit) ? "szt." : ingModel.Unit;
-
-                    var product = existingProducts.FirstOrDefault(p =>
-                        string.Equals(p.Name.Trim(), trimmedIngName, StringComparison.OrdinalIgnoreCase));
-
-                    if (product == null)
-                    {
-                        product = existingProducts.FirstOrDefault(p =>
-                            p.Name.Contains(trimmedIngName, StringComparison.OrdinalIgnoreCase) ||
-                            trimmedIngName.Contains(p.Name, StringComparison.OrdinalIgnoreCase));
-                    }
-
-                    if (product == null)
-                    {
-                        product = new Product
+                        recipeId = Guid.NewGuid();
+                        var newRecipe = new RecipeEntity
                         {
-                            Id = Guid.NewGuid(),
-                            Name = trimmedIngName,
-                            CategoryId = defaultCategoryId,
-                            Unit = resolvedUnit,
-                            CreatedByUserId = null,
-                            CreatedAt = DateTime.UtcNow
+                            Id = recipeId,
+                            Title = trimmedTitle,
+                            Instructions = rModel.Instructions ?? string.Empty,
+                            PrepTimeMinutes = rModel.PrepTimeMinutes > 0 ? rModel.PrepTimeMinutes : 15,
+                            Servings = rModel.Servings > 0 ? rModel.Servings : 2,
+                            ImageUrl = rModel.ImageUrl,
+                            CreatedAt = DateTime.UtcNow,
+                            CreatedByUserId = null
                         };
 
-                        _context.Products.Add(product);
-                        existingProducts.Add(product);
+                        _context.Recipes.Add(newRecipe);
+                        existingRecipeMap[trimmedTitle] = recipeId;
                     }
 
-                    _context.RecipeIngredients.Add(new RecipeIngredient
+                    if (recipesWithIngredients.Contains(recipeId))
+                    {
+                        continue;
+                    }
+
+                    foreach (var ingModel in rModel.Ingredients ?? [])
+                    {
+                        var trimmedIngName = (ingModel.ProductName ?? string.Empty).Trim();
+                        var resolvedUnit = string.IsNullOrWhiteSpace(ingModel.Unit) ? "szt." : ingModel.Unit;
+
+                        var product = existingProducts.FirstOrDefault(p =>
+                            string.Equals(p.Name.Trim(), trimmedIngName, StringComparison.OrdinalIgnoreCase));
+
+                        if (product == null)
+                        {
+                            product = existingProducts.FirstOrDefault(p =>
+                                p.Name.Contains(trimmedIngName, StringComparison.OrdinalIgnoreCase) ||
+                                trimmedIngName.Contains(p.Name, StringComparison.OrdinalIgnoreCase));
+                        }
+
+                        if (product == null)
+                        {
+                            product = new Product
+                            {
+                                Id = Guid.NewGuid(),
+                                Name = trimmedIngName,
+                                CategoryId = defaultCategoryId,
+                                Unit = resolvedUnit,
+                                CreatedByUserId = null,
+                                CreatedAt = DateTime.UtcNow
+                            };
+
+                            _context.Products.Add(product);
+                            existingProducts.Add(product);
+                        }
+
+                        _context.RecipeIngredients.Add(new RecipeIngredient
+                        {
+                            Id = Guid.NewGuid(),
+                            RecipeId = recipeId,
+                            ProductId = product.Id,
+                            Quantity = ingModel.Quantity > 0 ? ingModel.Quantity : 1,
+                            Unit = resolvedUnit,
+                            IsOptional = ingModel.IsOptional
+                        });
+                    }
+
+                    recipesWithIngredients.Add(recipeId);
+                }
+
+                await _context.SaveChangesAsync();
+                _logger.LogInformation("RecipeSeeder: Pomyślnie załadowano przepisy globalne ze spójnymi jednostkami.");
+            }
+
+            var languagesByCode = await _context.Languages
+                .AsNoTracking()
+                .ToDictionaryAsync(l => l.Code.Trim().ToLowerInvariant(), l => l.Id);
+
+            if (languagesByCode.Count == 0) return;
+
+            var existingTranslations = (await _context.RecipeTranslations
+                .AsNoTracking()
+                .Select(t => new { t.RecipeId, t.LanguageId })
+                .ToListAsync())
+                .Select(x => (x.RecipeId, x.LanguageId))
+                .ToHashSet();
+
+            var addedTranslations = 0;
+            foreach (var rModel in seedModels)
+            {
+                if (rModel.Translations is not { Count: > 0 }) continue;
+                var trimmedTitle = rModel.Title.Trim();
+                if (!existingRecipeMap.TryGetValue(trimmedTitle, out var recipeId)) continue;
+
+                foreach (var (langCode, translation) in rModel.Translations)
+                {
+                    if (translation is null || string.IsNullOrWhiteSpace(translation.Title)) continue;
+                    if (!languagesByCode.TryGetValue(langCode.Trim().ToLowerInvariant(), out var langId)) continue;
+                    if (!existingTranslations.Add((recipeId, langId))) continue;
+
+                    var trimmedEnTitle = translation.Title.Trim();
+                    _context.RecipeTranslations.Add(new RecipeTranslation
                     {
                         Id = Guid.NewGuid(),
                         RecipeId = recipeId,
-                        ProductId = product.Id,
-                        Quantity = ingModel.Quantity > 0 ? ingModel.Quantity : 1,
-                        Unit = resolvedUnit,
-                        IsOptional = ingModel.IsOptional
+                        LanguageId = langId,
+                        Title = trimmedEnTitle.Length > 200 ? trimmedEnTitle[..200] : trimmedEnTitle,
+                        Instructions = translation.Instructions ?? string.Empty
                     });
+                    addedTranslations++;
                 }
-
-                recipesWithIngredients.Add(recipeId);
             }
 
-            await _context.SaveChangesAsync();
-            _logger.LogInformation("RecipeSeeder: Pomyślnie załadowano przepisy globalne ze spójnymi jednostkami.");
+            if (addedTranslations > 0)
+            {
+                await _context.SaveChangesAsync();
+                _logger.LogInformation("RecipeSeeder: Załadowano {Count} tłumaczeń przepisów.", addedTranslations);
+            }
         }
 
         [method: JsonConstructor]
@@ -148,7 +196,13 @@ namespace Granary.Api.Seeders
             int PrepTimeMinutes,
             int Servings,
             string? ImageUrl,
-            IReadOnlyList<IngredientJsonModel>? Ingredients);
+            IReadOnlyList<IngredientJsonModel>? Ingredients,
+            Dictionary<string, RecipeTranslationJsonModel>? Translations);
+
+        [method: JsonConstructor]
+        private sealed record RecipeTranslationJsonModel(
+            string Title,
+            string? Instructions);
 
         [method: JsonConstructor]
         private sealed record IngredientJsonModel(
