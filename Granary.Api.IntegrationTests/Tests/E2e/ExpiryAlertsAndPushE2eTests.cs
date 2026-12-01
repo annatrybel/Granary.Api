@@ -64,9 +64,9 @@ public sealed class ExpiryAlertsAndPushE2eTests(GranaryApiFactory factory) : Int
         var p3Days = await Data.CreateProductAsync(name: $"{runTag}-Jogurt");
         var pToday = await Data.CreateProductAsync(name: $"{runTag}-Chleb");
         var pTomorrow = await Data.CreateProductAsync(name: $"{runTag}-Maslo");
-        await Data.AddProductTranslationAsync(p3Days.Id, enLangId, $"{runTag}-Yogurt", "pcs");
-        await Data.AddProductTranslationAsync(pToday.Id, enLangId, $"{runTag}-Bread", "pcs");
-        await Data.AddProductTranslationAsync(pTomorrow.Id, enLangId, $"{runTag}-Butter", "pcs");
+        await Data.AddProductTranslationAsync(p3Days.Id, enLangId, $"{runTag}-Yogurt");
+        await Data.AddProductTranslationAsync(pToday.Id, enLangId, $"{runTag}-Bread");
+        await Data.AddProductTranslationAsync(pTomorrow.Id, enLangId, $"{runTag}-Butter");
 
         var expStr = expiryDay.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         Assert.Equal(HttpStatusCode.OK, (await plClient.PostAsJsonAsync("/api/pantry/items", new { productId = p3Days.Id, quantity = 1m, location = "Fridge", expirationDate = expStr })).StatusCode);

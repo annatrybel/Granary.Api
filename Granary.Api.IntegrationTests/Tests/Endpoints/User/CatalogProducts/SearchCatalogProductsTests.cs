@@ -55,7 +55,7 @@ public sealed class SearchCatalogProductsTests(GranaryApiFactory factory) : Inte
 
         var inPantry = await Data.CreateProductAsync(categoryId, name: $"{tag} Mleko");
         var available = await Data.CreateProductAsync(categoryId, name: $"{tag} Owies");
-        await Data.AddProductTranslationAsync(available.Id, enLangId, $"{tag} Oats", "g");
+        await Data.AddProductTranslationAsync(available.Id, enLangId, $"{tag} Oats");
         await Data.CreatePantryItemAsync(user.Id, inPantry.Id);
 
         // Act
@@ -68,6 +68,39 @@ public sealed class SearchCatalogProductsTests(GranaryApiFactory factory) : Inte
         var single = Assert.Single(items);
         Assert.Equal(available.Id, single.GetProperty("id").GetGuid());
         Assert.Equal($"{tag} Oats", single.GetProperty("name").GetString());
+    }
+
+    /// <summary>
+    /// Wyniki wyszukiwania katalogu są sortowane według zlokalizowanej nazwy wyświetlanej, a nie wyłącznie polskiej nazwy bazowej.
+    /// </summary>
+    [Fact]
+    public async Task SearchCatalogProducts_EnglishLocale_SortsByLocalizedDisplayName()
+    {
+        // Arrange
+        var (client, _) = await CreateUserClientAsync();
+        var categoryId = await Data.GetCategoryIdAsync();
+        var enLangId = await Data.GetLanguageIdAsync("en");
+        var tag = $"SRT_{Guid.NewGuid():N}"[..10];
+
+        // Polish order: "A ..." < "Z ..."; English order: "Zebra ..." > "Apple ..."
+        var polishFirst = await Data.CreateProductAsync(categoryId, name: $"{tag} Ananas");
+        var polishSecond = await Data.CreateProductAsync(categoryId, name: $"{tag} Ziemniak");
+        await Data.AddProductTranslationAsync(polishFirst.Id, enLangId, $"{tag} Zebra Fruit");
+        await Data.AddProductTranslationAsync(polishSecond.Id, enLangId, $"{tag} Apple Root");
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/catalog-products?query={Uri.EscapeDataString(tag)}");
+        request.Headers.AcceptLanguage.ParseAdd("en-US,en;q=0.9");
+
+        // Act
+        using var response = await client.SendAsync(request);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var names = JsonElement.Parse(await response.Content.ReadAsStringAsync())
+            .EnumerateArray()
+            .Select(p => p.GetProperty("name").GetString())
+            .ToList();
+        Assert.Equal([$"{tag} Apple Root", $"{tag} Zebra Fruit"], names);
     }
 
     /// <summary>

@@ -76,7 +76,8 @@ public sealed class OpenApiDocumentTests(GranaryApiFactory factory) : Integratio
         using var swagger = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         var paths = swagger.RootElement.GetProperty("paths");
 
-        AssertHasResponses(paths, "/api/translations/sync-ai", "post", "200", "401", "403", "502");
+        AssertHasResponses(paths, "/api/translations/sync-ai", "post", "202", "401", "403", "502");
+        AssertHasResponses(paths, "/api/translations/sync-ai/status", "get", "200", "401", "403");
         AssertDoesNotHaveResponse(paths, "/api/translations/sync-ai", "post", "400");
         AssertHasResponses(paths, "/api/admin/catalog-products/{id}", "delete", "200", "401", "403", "404", "409");
         AssertHasResponses(paths, "/api/shopping-lists", "post", "201", "400", "401");

@@ -80,9 +80,6 @@ public abstract class IntegrationTestBase : IAsyncLifetime
     protected void TrackCategoryTranslation(Guid categoryId, Guid languageId)
         => _tracker.CategoryTranslations.Add((categoryId, languageId));
 
-    protected void TrackUiTranslationKey(string key)
-        => _tracker.UiTranslationKeys.Add(key);
-
     private async Task CleanupTrackedEntitiesAsync()
     {
         if (_tracker.UserIds.Count == 0
@@ -92,8 +89,7 @@ public abstract class IntegrationTestBase : IAsyncLifetime
             && _tracker.ShoppingListIds.Count == 0
             && _tracker.LanguageIds.Count == 0
             && _tracker.DietTranslations.Count == 0
-            && _tracker.CategoryTranslations.Count == 0
-            && _tracker.UiTranslationKeys.Count == 0)
+            && _tracker.CategoryTranslations.Count == 0)
         {
             return;
         }
@@ -202,15 +198,8 @@ public abstract class IntegrationTestBase : IAsyncLifetime
                 .ExecuteDeleteAsync();
         }
 
-        if (_tracker.UiTranslationKeys.Count > 0)
-        {
-            var keys = _tracker.UiTranslationKeys.ToArray();
-            await db.UiTranslations.Where(t => keys.Contains(t.Key)).ExecuteDeleteAsync();
-        }
-
         if (languageIds.Length > 0)
         {
-            await db.UiTranslations.Where(t => languageIds.Contains(t.LanguageId)).ExecuteDeleteAsync();
             await db.ProductTranslations.Where(t => languageIds.Contains(t.LanguageId)).ExecuteDeleteAsync();
             await db.RecipeTranslations.Where(t => languageIds.Contains(t.LanguageId)).ExecuteDeleteAsync();
             await db.CategoryTranslations.Where(t => languageIds.Contains(t.LanguageId)).ExecuteDeleteAsync();

@@ -19,7 +19,7 @@ public sealed class GetRecipeByIdTests(GranaryApiFactory factory) : IntegrationT
         var enLangId = await Data.GetLanguageIdAsync("en");
         var ownedProduct = await Data.CreateProductAsync(name: "Jajko");
         var missingProduct = await Data.CreateProductAsync(name: "Mąka");
-        await Data.AddProductTranslationAsync(ownedProduct.Id, enLangId, "Egg", "pcs");
+        await Data.AddProductTranslationAsync(ownedProduct.Id, enLangId, "Egg");
         await Data.CreatePantryItemAsync(user.Id, ownedProduct.Id);
 
         var recipe = await Data.CreateRecipeAsync(

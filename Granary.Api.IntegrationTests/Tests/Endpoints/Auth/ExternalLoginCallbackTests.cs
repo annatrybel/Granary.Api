@@ -177,6 +177,36 @@ public sealed class ExternalLoginCallbackTests(GranaryApiFactory factory) : Inte
             db.Users.Where(u => u.Id == user.Id).Select(u => u.EmailConfirmed).SingleAsync()));
     }
 
+    /// <summary>
+    /// Rejestracja nowego konta przez Google OAuth z nagłówkiem Accept-Language: en zapisuje User.Language = "en".
+    /// </summary>
+    [Fact]
+    public async Task ExternalLoginCallback_NewUserWithEnglishAcceptLanguage_SetsUserLanguage()
+    {
+        // Arrange
+        var authState = new FakeExternalAuthState();
+        await using var oauthFactory = CreateOAuthFactory(authState);
+        var email = $"oauth-en-{Guid.NewGuid():N}@granary.test";
+        var providerKey = $"google-{Guid.NewGuid():N}";
+        authState.SetNextPrincipal(providerKey, email, emailVerified: true);
+        using var client = oauthFactory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        GranaryApiFactory.AttachDistinctIp(client);
+
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            "/api/authentication/external-login-callback?returnUrl=https://app.granary.test");
+        request.Headers.AcceptLanguage.ParseAdd("en-US,en;q=0.9");
+
+        // Act
+        using var response = await client.SendAsync(request);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        var persisted = await Persistence.QueryAsync(db =>
+            db.Users.AsNoTracking().SingleAsync(u => u.Email == email));
+        Assert.Equal("en", persisted.Language);
+    }
+
     private WebApplicationFactory<Program> CreateOAuthFactory(FakeExternalAuthState authState)
     {
         return Factory.WithSettings(

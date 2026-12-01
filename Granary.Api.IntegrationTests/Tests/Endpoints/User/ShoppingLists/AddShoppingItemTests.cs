@@ -19,7 +19,7 @@ public sealed class AddShoppingItemTests(GranaryApiFactory factory) : Integratio
         var (client, user) = await CreateUserClientAsync();
         var enLangId = await Data.GetLanguageIdAsync("en");
         var product = await Data.CreateProductAsync(name: "Mleko");
-        await Data.AddProductTranslationAsync(product.Id, enLangId, "Milk", "l");
+        await Data.AddProductTranslationAsync(product.Id, enLangId, "Milk");
         var list = await Data.CreateShoppingListAsync(user.Id, isMain: true);
 
         // Act

@@ -467,7 +467,7 @@ public sealed class TestDataUtils(GranaryApiFactory factory, EntityCleanupTracke
         return new SeededRefreshToken(refreshToken, rawToken);
     }
 
-    public async Task AddProductTranslationAsync(Guid productId, Guid languageId, string name, string unit = "pcs")
+    public async Task AddProductTranslationAsync(Guid productId, Guid languageId, string name)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<GranaryDbContext>();
@@ -476,8 +476,7 @@ public sealed class TestDataUtils(GranaryApiFactory factory, EntityCleanupTracke
             Id = Guid.NewGuid(),
             ProductId = productId,
             LanguageId = languageId,
-            Name = name,
-            Unit = unit
+            Name = name
         });
         await db.SaveChangesAsync();
         tracker.ProductIds.Add(productId);

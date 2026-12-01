@@ -20,7 +20,7 @@ public sealed class GetMyPantryItemsTests(GranaryApiFactory factory) : Integrati
         var (_, otherUser) = await CreateUserClientAsync();
         var enLangId = await Data.GetLanguageIdAsync("en");
         var fridgeProduct = await Data.CreateProductAsync(name: "Ser twarogowy");
-        await Data.AddProductTranslationAsync(fridgeProduct.Id, enLangId, "Cottage Cheese", "g");
+        await Data.AddProductTranslationAsync(fridgeProduct.Id, enLangId, "Cottage Cheese");
 
         var fridgeItem = await Data.CreatePantryItemAsync(user.Id, fridgeProduct.Id, location: StorageLocation.Fridge);
         await Data.CreatePantryItemAsync(user.Id, fridgeProduct.Id, location: StorageLocation.Freezer);

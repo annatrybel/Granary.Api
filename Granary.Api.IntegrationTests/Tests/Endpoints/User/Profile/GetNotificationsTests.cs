@@ -61,6 +61,43 @@ public sealed class GetNotificationsTests(GranaryApiFactory factory) : Integrati
     }
 
     /// <summary>
+    /// Nazwa produktu w powiadomieniu jest rozwiązywana dynamicznie na podstawie tłumaczeń produktu i języka żądania (zamiast zamrożonej nazwy z momentu utworzenia alertu).
+    /// </summary>
+    [Fact]
+    public async Task GetNotifications_ResolvesProductNameDynamically_WhenLanguageSwitches()
+    {
+        // Arrange
+        var now = new DateTimeOffset(2031, 4, 10, 9, 0, 0, TimeSpan.Zero);
+        Factory.TimeProvider.SetUtcNow(now);
+
+        var (client, user) = await CreateUserClientAsync(language: "pl");
+        var enLangId = await Data.GetLanguageIdAsync("en");
+        var product = await Data.CreateProductAsync(name: "Twaróg testowy");
+        await Data.AddProductTranslationAsync(product.Id, enLangId, "Test Quark Cheese");
+        var expiringItem = await Data.CreatePantryItemAsync(
+            user.Id,
+            product.Id,
+            expirationDate: new DateOnly(2031, 4, 12));
+
+        // First read in Polish (lazily creates notification with Polish fallback stored in DB)
+        using var plResp = await client.GetAsync("/api/profile/notifications?onlyUnread=true");
+        Assert.Equal(HttpStatusCode.OK, plResp.StatusCode);
+        var plAlert = Assert.Single(JsonElement.Parse(await plResp.Content.ReadAsStringAsync()).EnumerateArray());
+        Assert.Equal(expiringItem.Id, plAlert.GetProperty("pantryItemId").GetGuid());
+        Assert.Equal("Twaróg testowy", plAlert.GetProperty("productName").GetString());
+
+        // Second read with Accept-Language: en resolves the same notification dynamically in English
+        using var enReq = new HttpRequestMessage(HttpMethod.Get, "/api/profile/notifications?onlyUnread=true");
+        enReq.Headers.AcceptLanguage.ParseAdd("en");
+        using var enResp = await client.SendAsync(enReq);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, enResp.StatusCode);
+        var enAlert = Assert.Single(JsonElement.Parse(await enResp.Content.ReadAsStringAsync()).EnumerateArray());
+        Assert.Equal("Test Quark Cheese", enAlert.GetProperty("productName").GetString());
+    }
+
+    /// <summary>
     /// Anonimowe pobranie skrzynki powiadomień zwraca 401 Auth.Unauthorized.
     /// </summary>
     [Fact]

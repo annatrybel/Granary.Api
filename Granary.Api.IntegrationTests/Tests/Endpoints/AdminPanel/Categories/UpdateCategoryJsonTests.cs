@@ -43,6 +43,75 @@ public sealed class UpdateCategoryJsonTests(GranaryApiFactory factory) : Integra
     }
 
     /// <summary>
+    /// Przekazanie mapy translations w edycji kategorii pozwala edytować tłumaczenia inline bez ich kasowania.
+    /// </summary>
+    [Fact]
+    public async Task UpdateCategoryJson_WithInlineTranslations_UpsertsTranslations()
+    {
+        // Arrange
+        var (adminClient, _) = await CreateAdminClientAsync();
+        var category = await Data.CreateCategoryAsync(name: "Stara kategoria inline", displayOrder: 91);
+        var enLangId = await Data.GetLanguageIdAsync("en");
+        await Data.AddCategoryTranslationAsync(category.Id, enLangId, "Old Inline Category");
+
+        // Act
+        using var response = await adminClient.PutAsJsonAsync($"/api/admin/categories/{category.Id}", new
+        {
+            name = "Nowa kategoria inline",
+            displayOrder = 92,
+            imageUrl = (string?)null,
+            isPantryStaple = false,
+            translations = new Dictionary<string, string?> { ["en"] = "New Inline Category" }
+        });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var dto = JsonElement.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("New Inline Category", dto.GetProperty("translations").GetProperty("en").GetString());
+    }
+
+    /// <summary>
+    /// Duplikaty kluczy językowych różniące się wielkością liter ("en" i "EN") są deduplikowane bez błędu unikalności,
+    /// a przesłanie pustego obiektu translations: {} przy zmianie nazwy usuwa nieaktualne tłumaczenia.
+    /// </summary>
+    [Fact]
+    public async Task UpdateCategoryJson_CaseDuplicateKeysAndEmptyTranslationsOnRename_HandledSafely()
+    {
+        // Arrange
+        var (adminClient, _) = await CreateAdminClientAsync();
+        var category = await Data.CreateCategoryAsync(name: "Kategoria CaseDup", displayOrder: 93);
+
+        // Act 1: insert with case-duplicate keys ("en" + "EN")
+        using var dupResp = await adminClient.PutAsJsonAsync($"/api/admin/categories/{category.Id}", new
+        {
+            name = "Kategoria CaseDup",
+            displayOrder = 93,
+            imageUrl = (string?)null,
+            isPantryStaple = false,
+            translations = new Dictionary<string, string?> { ["en"] = "First EN", ["EN"] = "Second EN" }
+        });
+
+        Assert.Equal(HttpStatusCode.OK, dupResp.StatusCode);
+        var dupDto = JsonElement.Parse(await dupResp.Content.ReadAsStringAsync());
+        Assert.Equal("Second EN", dupDto.GetProperty("translations").GetProperty("en").GetString());
+
+        // Act 2: rename base with empty translations: {} -> stale translations cleared
+        using var emptyResp = await adminClient.PutAsJsonAsync($"/api/admin/categories/{category.Id}", new
+        {
+            name = "Kategoria Po Zmianie",
+            displayOrder = 93,
+            imageUrl = (string?)null,
+            isPantryStaple = false,
+            translations = new Dictionary<string, string?>()
+        });
+
+        Assert.Equal(HttpStatusCode.OK, emptyResp.StatusCode);
+        var remaining = await Persistence.QueryAsync(db =>
+            db.CategoryTranslations.CountAsync(t => t.CategoryId == category.Id));
+        Assert.Equal(0, remaining);
+    }
+
+    /// <summary>
     /// Błędne dane (pusta nazwa, ujemna kolejność lub niepoprawny URL obrazu) zwracają 400 ProblemDetails.
     /// </summary>
     [Theory]

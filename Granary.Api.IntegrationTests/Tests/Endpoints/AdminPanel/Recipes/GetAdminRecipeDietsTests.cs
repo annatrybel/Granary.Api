@@ -17,8 +17,6 @@ public sealed class GetAdminRecipeDietsTests(GranaryApiFactory factory) : Integr
         // Arrange
         var (adminClient, _) = await CreateAdminClientAsync();
         var veganDietId = await Data.GetDietIdAsync("vegan");
-        var enLangId = await Data.GetLanguageIdAsync("en");
-        await Data.AddDietTranslationAsync(veganDietId, enLangId, "Vegan Test En");
 
         // Act
         using var response = await adminClient.GetAsync("/api/admin/recipes/diets?lang=en");
@@ -27,7 +25,7 @@ public sealed class GetAdminRecipeDietsTests(GranaryApiFactory factory) : Integr
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var diets = JsonElement.Parse(await response.Content.ReadAsStringAsync()).EnumerateArray().ToList();
         var vegan = Assert.Single(diets, d => d.GetProperty("id").GetGuid() == veganDietId);
-        Assert.Equal("Vegan Test En", vegan.GetProperty("name").GetString());
+        Assert.Equal("Vegan", vegan.GetProperty("name").GetString());
     }
 
     /// <summary>

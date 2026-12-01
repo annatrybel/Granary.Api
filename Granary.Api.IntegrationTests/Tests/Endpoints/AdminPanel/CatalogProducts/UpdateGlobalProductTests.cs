@@ -47,6 +47,77 @@ public sealed class UpdateGlobalProductTests(GranaryApiFactory factory) : Integr
     }
 
     /// <summary>
+    /// Przekazanie mapy translations podczas edycji produktu przez administratora zachowuje i aktualizuje tłumaczenie angielskie zamiast je usuwać przy zmianie polskiej nazwy.
+    /// </summary>
+    [Fact]
+    public async Task UpdateGlobalProduct_WithInlineTranslations_UpsertsTranslationsWithoutWiping()
+    {
+        // Arrange
+        var (adminClient, _) = await CreateAdminClientAsync();
+        var categoryId = await Data.GetCategoryIdAsync();
+        var enLangId = await Data.GetLanguageIdAsync("en");
+        var product = await Data.CreateProductAsync(categoryId, name: "Stare jabłko");
+        await Data.AddProductTranslationAsync(product.Id, enLangId, "Old Apple");
+
+        // Act
+        using var response = await adminClient.PutAsJsonAsync($"/api/admin/catalog-products/{product.Id}", new
+        {
+            name = "Świeże jabłko",
+            categoryId,
+            defaultUnit = "pcs",
+            defaultShelfLifeDays = 14,
+            translations = new Dictionary<string, string?> { ["en"] = "Fresh Apple" }
+        });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var dto = JsonElement.Parse(await response.Content.ReadAsStringAsync());
+        Assert.Equal("Świeże jabłko", dto.GetProperty("name").GetString());
+        Assert.Equal("Fresh Apple", dto.GetProperty("translations").GetProperty("en").GetString());
+    }
+
+    /// <summary>
+    /// Duplikaty kluczy językowych ("en" i "EN") nie powodują naruszenia indeksu unikalnego, a puste translations: {} przy zmianie nazwy czyści stare tłumaczenia.
+    /// </summary>
+    [Fact]
+    public async Task UpdateGlobalProduct_CaseDuplicateKeysAndEmptyTranslationsOnRename_HandledSafely()
+    {
+        // Arrange
+        var (adminClient, _) = await CreateAdminClientAsync();
+        var categoryId = await Data.GetCategoryIdAsync();
+        var product = await Data.CreateProductAsync(categoryId, name: "Produkt CaseDup");
+
+        // Act 1: upsert with case-duplicate keys
+        using var dupResp = await adminClient.PutAsJsonAsync($"/api/admin/catalog-products/{product.Id}", new
+        {
+            name = "Produkt CaseDup",
+            categoryId,
+            defaultUnit = "pcs",
+            defaultShelfLifeDays = 7,
+            translations = new Dictionary<string, string?> { ["en"] = "First Product EN", ["EN"] = "Second Product EN" }
+        });
+
+        Assert.Equal(HttpStatusCode.OK, dupResp.StatusCode);
+        var dupDto = JsonElement.Parse(await dupResp.Content.ReadAsStringAsync());
+        Assert.Equal("Second Product EN", dupDto.GetProperty("translations").GetProperty("en").GetString());
+
+        // Act 2: rename base with empty translations: {}
+        using var emptyResp = await adminClient.PutAsJsonAsync($"/api/admin/catalog-products/{product.Id}", new
+        {
+            name = "Produkt Po Zmianie",
+            categoryId,
+            defaultUnit = "pcs",
+            defaultShelfLifeDays = 7,
+            translations = new Dictionary<string, string?>()
+        });
+
+        Assert.Equal(HttpStatusCode.OK, emptyResp.StatusCode);
+        var remaining = await Persistence.QueryAsync(db =>
+            db.ProductTranslations.CountAsync(t => t.ProductId == product.Id));
+        Assert.Equal(0, remaining);
+    }
+
+    /// <summary>
     /// Pusta nazwa przy edycji produktu zwraca 400 Validation.Failed.
     /// </summary>
     [Fact]

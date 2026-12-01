@@ -18,10 +18,10 @@ public sealed class GetShoppingListDetailsTests(GranaryApiFactory factory) : Int
         var (client, user) = await CreateUserClientAsync();
         var enLangId = await Data.GetLanguageIdAsync("en");
         var product = await Data.CreateProductAsync(name: "Masło");
-        await Data.AddProductTranslationAsync(product.Id, enLangId, "Butter", "pack");
+        await Data.AddProductTranslationAsync(product.Id, enLangId, "Butter");
 
         var list = await Data.CreateShoppingListAsync(user.Id, name: "Weekend");
-        await Data.CreateShoppingListItemAsync(list.Id, productId: product.Id, name: product.Name, quantity: 2m, unit: "szt.");
+        await Data.CreateShoppingListItemAsync(list.Id, productId: product.Id, name: product.Name, quantity: 2m, unit: "pcs");
 
         // Act
         using var response = await client.GetAsync($"/api/shopping-lists/{list.Id}?lang=en");
@@ -32,7 +32,7 @@ public sealed class GetShoppingListDetailsTests(GranaryApiFactory factory) : Int
         Assert.Equal("Weekend", dto.GetProperty("name").GetString());
         var item = Assert.Single(dto.GetProperty("items").EnumerateArray());
         Assert.Equal("Butter", item.GetProperty("name").GetString());
-        Assert.Equal("pack", item.GetProperty("unit").GetString());
+        Assert.Equal("pcs", item.GetProperty("unit").GetString());
     }
 
     /// <summary>

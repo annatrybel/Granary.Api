@@ -22,20 +22,19 @@ public sealed class GetAdminCatalogProductsTests(GranaryApiFactory factory) : In
         var tag = $"ADM_{Guid.NewGuid():N}"[..12];
 
         var official = await Data.CreateProductAsync(categoryId, name: $"{tag} Masło");
-        await Data.AddProductTranslationAsync(official.Id, enLangId, $"{tag} Butter", "g");
+        await Data.AddProductTranslationAsync(official.Id, enLangId, $"{tag} Butter");
         var custom = await Data.CreateProductAsync(categoryId, name: $"{tag} Masło Domowe", createdByUserId: owner.Id);
 
         // Act
         using var response = await adminClient.GetAsync(
-            $"/api/admin/catalog-products?search={Uri.EscapeDataString(tag)}&categoryId={categoryId}&isCustom=false&lang=en");
+            $"/api/admin/catalog-products?search={Uri.EscapeDataString("Butter")}&categoryId={categoryId}&isCustom=false&lang=en");
 
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var page = JsonElement.Parse(await response.Content.ReadAsStringAsync());
         var items = page.GetProperty("items").EnumerateArray().ToList();
-        var returned = Assert.Single(items);
-        Assert.Equal(official.Id, returned.GetProperty("id").GetGuid());
-        Assert.Equal($"{tag} Butter", returned.GetProperty("name").GetString());
+        var returned = Assert.Single(items, i => i.GetProperty("id").GetGuid() == official.Id);
+        Assert.Equal($"{tag} Masło", returned.GetProperty("name").GetString());
         Assert.DoesNotContain(items, i => i.GetProperty("id").GetGuid() == custom.Id);
         Assert.True(page.GetProperty("customProductsCount").GetInt32() >= 1);
     }

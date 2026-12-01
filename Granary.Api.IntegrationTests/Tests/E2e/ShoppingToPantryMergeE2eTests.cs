@@ -20,7 +20,7 @@ public sealed class ShoppingToPantryMergeE2eTests(GranaryApiFactory factory) : I
         var (client, user) = await CreateUserClientAsync(language: "en");
         var enLangId = await Data.GetLanguageIdAsync("en");
         var milk = await Data.CreateProductAsync(name: "Mleko", unit: "l", defaultShelfLifeDays: 5);
-        await Data.AddProductTranslationAsync(milk.Id, enLangId, "Milk", "l");
+        await Data.AddProductTranslationAsync(milk.Id, enLangId, "Milk");
 
         var existingFridgeMilk = await Data.CreatePantryItemAsync(
             user.Id,
