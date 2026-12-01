@@ -23,8 +23,5 @@ namespace Granary.Api.Models.DatabaseModels
 
         [Required, MaxLength(200)]
         public string Name { get; set; } = string.Empty;
-
-        [MaxLength(20)]
-        public string? Unit { get; set; } 
     }
 }

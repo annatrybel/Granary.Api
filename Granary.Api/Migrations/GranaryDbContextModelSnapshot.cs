@@ -416,10 +416,6 @@ namespace Granary.Api.Migrations
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uuid");
 
-                    b.Property<string>("Unit")
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
                     b.HasKey("Id");
 
                     b.HasIndex("LanguageId");
@@ -666,34 +662,6 @@ namespace Granary.Api.Migrations
                     b.HasIndex("ShoppingListId");
 
                     b.ToTable("ShoppingListItems");
-                });
-
-            modelBuilder.Entity("Granary.Api.Models.DatabaseModels.UiTranslation", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Key")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
-
-                    b.Property<Guid>("LanguageId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Value")
-                        .IsRequired()
-                        .HasColumnType("text");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("LanguageId");
-
-                    b.HasIndex("Key", "LanguageId")
-                        .IsUnique();
-
-                    b.ToTable("UiTranslations");
                 });
 
             modelBuilder.Entity("Granary.Api.Models.DatabaseModels.UserRecipeInteraction", b =>
@@ -1080,17 +1048,6 @@ namespace Granary.Api.Migrations
                     b.Navigation("ShoppingList");
                 });
 
-            modelBuilder.Entity("Granary.Api.Models.DatabaseModels.UiTranslation", b =>
-                {
-                    b.HasOne("Granary.Api.Models.DatabaseModels.Language", "Language")
-                        .WithMany("Translations")
-                        .HasForeignKey("LanguageId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-
-                    b.Navigation("Language");
-                });
-
             modelBuilder.Entity("Granary.Api.Models.DatabaseModels.UserRecipeInteraction", b =>
                 {
                     b.HasOne("Granary.Api.Models.DatabaseModels.Recipe", "Recipe")
@@ -1179,11 +1136,6 @@ namespace Granary.Api.Migrations
                 {
                     b.Navigation("RecipeDiets");
 
-                    b.Navigation("Translations");
-                });
-
-            modelBuilder.Entity("Granary.Api.Models.DatabaseModels.Language", b =>
-                {
                     b.Navigation("Translations");
                 });
 

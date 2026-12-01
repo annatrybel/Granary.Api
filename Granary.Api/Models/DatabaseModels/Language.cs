@@ -20,7 +20,5 @@ namespace Granary.Api.Models.DatabaseModels
         public bool IsActive { get; set; } = true;
         public bool IsDefault { get; set; }
         public int DisplayOrder { get; set; }
-
-        public ICollection<UiTranslation> Translations { get; set; } = new List<UiTranslation>();
     }
 }
