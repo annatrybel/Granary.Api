@@ -7,5 +7,6 @@
         public string? ImageUrl { get; set; }
         public int DisplayOrder { get; set; }
         public bool IsPantryStaple { get; set; }
+        public Dictionary<string, string>? Translations { get; set; }
     }
 }

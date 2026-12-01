@@ -47,12 +47,13 @@ namespace Granary.Api.Services.Recipes
         public async Task<ServiceResult<PagedResult<RecipeMatchDto>>> GetFilteredRecipesAsync(
             Guid userId,
             RecipeFilterQueryDto filter,
+            string lang = "pl",
             CancellationToken ct = default)
         {
             var page = Math.Max(1, filter.Page);
             var pageSize = filter.PageSize < 1 ? 20 : Math.Clamp(filter.PageSize, 1, 100);
 
-            var targetLangId = (await _localizationService.ResolveLanguageAsync(filter.Lang, ct)).Id;
+            var targetLangId = (await _localizationService.ResolveLanguageAsync(lang, ct)).Id;
             var targetProductIds = ParseProductIds(filter.Items);
             var recipesQuery = BuildFilteredRecipesQuery(userId, filter, targetProductIds);
 
@@ -541,7 +542,7 @@ namespace Granary.Api.Services.Recipes
                         i.ProductId,
                         i.Quantity,
                         translation?.Name ?? i.Product.Name,
-                        !string.IsNullOrWhiteSpace(translation?.Unit) ? translation.Unit! : i.Product.Unit);
+                        i.Product.Unit);
                 })
                 .ToList();
 

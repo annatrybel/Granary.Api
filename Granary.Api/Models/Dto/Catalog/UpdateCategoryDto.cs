@@ -9,5 +9,6 @@ namespace Granary.Api.Models.Dto.Catalog
         public bool IsPantryStaple { get; set; }
         public IFormFile? ImageFile { get; set; }
         public string? ImageUrl { get; set; }
+        public string? TranslationsJson { get; set; }
     }
 }

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -11,6 +12,9 @@ namespace Granary.Api.Services.Ai;
 
 public sealed class GroqClient : IGroqClient
 {
+    private const int MaxRetryAttempts = 3;
+    private static readonly TimeSpan MaxRetryDelay = TimeSpan.FromSeconds(15);
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -20,15 +24,18 @@ public sealed class GroqClient : IGroqClient
 
     private readonly HttpClient _httpClient;
     private readonly AiOptions _aiOptions;
+    private readonly TimeProvider _timeProvider;
     private readonly ILogger<GroqClient> _logger;
 
     public GroqClient(
         HttpClient httpClient,
         IOptions<AiOptions> aiOptions,
+        TimeProvider timeProvider,
         ILogger<GroqClient> logger)
     {
         _httpClient = httpClient;
         _aiOptions = aiOptions.Value;
+        _timeProvider = timeProvider;
         _logger = logger;
     }
 
@@ -109,30 +116,97 @@ public sealed class GroqClient : IGroqClient
             return ServiceResult<T>.Failure(ServiceError.External("Ai.NotConfigured", "Brak skonfigurowanego klucza Groq."));
         }
 
-        var apiKey = _aiOptions.GroqApiKey;
+        var apiKey = _aiOptions.GroqApiKey.Trim();
+        var serializedBody = JsonSerializer.Serialize(requestBody, JsonOptions);
 
-        try
+        for (var attempt = 0; attempt <= MaxRetryAttempts; attempt++)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Post, "chat/completions");
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey.Trim());
-            request.Content = new StringContent(JsonSerializer.Serialize(requestBody, JsonOptions), Encoding.UTF8, "application/json");
-
-            using var response = await _httpClient.SendAsync(request, ct);
-            var responseBody = await response.Content.ReadAsStringAsync(ct);
-
-            if (!response.IsSuccessStatusCode)
+            try
             {
+                using var request = new HttpRequestMessage(HttpMethod.Post, "chat/completions");
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+                request.Content = new StringContent(serializedBody, Encoding.UTF8, "application/json");
+
+                using var response = await _httpClient.SendAsync(request, ct);
+                var responseBody = await response.Content.ReadAsStringAsync(ct);
+
+                if (response.IsSuccessStatusCode)
+                {
+                    return ParseChatCompletionContent<T>(responseBody);
+                }
+
+                if (IsTransientStatusCode(response.StatusCode) && attempt < MaxRetryAttempts)
+                {
+                    var delay = ComputeRetryDelay(response, attempt);
+                    _logger.LogWarning(
+                        "Przejściowy błąd API Groq ({StatusCode}) przy próbie {Attempt}/{MaxAttempts}. Ponawiam za {DelayMs} ms.",
+                        (int)response.StatusCode,
+                        attempt + 1,
+                        MaxRetryAttempts + 1,
+                        (int)delay.TotalMilliseconds);
+                    await Task.Delay(delay, _timeProvider, ct);
+                    continue;
+                }
+
                 _logger.LogError("Błąd API Groq ({StatusCode}): {Response}", response.StatusCode, responseBody);
                 return ServiceResult<T>.Failure(ServiceError.External("Ai.UpstreamError", upstreamErrorMessage));
             }
+            catch (Exception ex) when (IsTransientException(ex, ct) && attempt < MaxRetryAttempts)
+            {
+                var delay = ComputeExponentialBackoff(attempt);
+                _logger.LogWarning(
+                    ex,
+                    "Przejściowy wyjątek sieciowy Groq przy próbie {Attempt}/{MaxAttempts}. Ponawiam za {DelayMs} ms.",
+                    attempt + 1,
+                    MaxRetryAttempts + 1,
+                    (int)delay.TotalMilliseconds);
+                await Task.Delay(delay, _timeProvider, ct);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                _logger.LogError(ex, "Błąd podczas komunikacji z Groq API.");
+                return ServiceResult<T>.Failure(ServiceError.External("Ai.UpstreamError", upstreamErrorMessage));
+            }
+        }
 
-            return ParseChatCompletionContent<T>(responseBody);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        return ServiceResult<T>.Failure(ServiceError.External("Ai.UpstreamError", upstreamErrorMessage));
+    }
+
+    private static bool IsTransientStatusCode(HttpStatusCode statusCode) =>
+        statusCode == HttpStatusCode.TooManyRequests
+        || statusCode == HttpStatusCode.RequestTimeout
+        || (int)statusCode >= 500;
+
+    private static bool IsTransientException(Exception ex, CancellationToken ct) =>
+        ex is HttpRequestException
+        || (ex is TaskCanceledException && !ct.IsCancellationRequested);
+
+    private TimeSpan ComputeRetryDelay(HttpResponseMessage response, int attempt)
+    {
+        var retryAfter = response.Headers.RetryAfter;
+        if (retryAfter?.Delta is { } delta && delta > TimeSpan.Zero)
         {
-            _logger.LogError(ex, "Błąd podczas komunikacji z Groq API.");
-            return ServiceResult<T>.Failure(ServiceError.External("Ai.UpstreamError", upstreamErrorMessage));
+            return delta <= MaxRetryDelay ? delta : MaxRetryDelay;
         }
+
+        if (retryAfter?.Date is { } retryDate)
+        {
+            var remaining = retryDate - _timeProvider.GetUtcNow();
+            if (remaining > TimeSpan.Zero)
+            {
+                return remaining <= MaxRetryDelay ? remaining : MaxRetryDelay;
+            }
+        }
+
+        return ComputeExponentialBackoff(attempt);
+    }
+
+    private static TimeSpan ComputeExponentialBackoff(int attempt)
+    {
+        var baseSeconds = Math.Pow(2, attempt); // 1s, 2s, 4s
+        var jitterMs = Random.Shared.Next(100, 400);
+        var delay = TimeSpan.FromSeconds(baseSeconds) + TimeSpan.FromMilliseconds(jitterMs);
+        return delay <= MaxRetryDelay ? delay : MaxRetryDelay;
     }
 
     private ServiceResult<T> ParseChatCompletionContent<T>(string responseBody) where T : class

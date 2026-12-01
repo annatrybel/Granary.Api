@@ -31,16 +31,13 @@ namespace Granary.Api.Services.Catalog
 
         private static IQueryable<CatalogProductDto> ProjectToDto(
             IQueryable<Product> query,
-            Guid targetLangId,
-            bool localizeUnit = true)
+            Guid targetLangId)
             => query.Select(p => new CatalogProductDto
             {
                 Id = p.Id,
                 Name = p.Translations.Where(t => t.LanguageId == targetLangId).Select(t => t.Name).FirstOrDefault() ?? p.Name,
                 ImageUrl = p.ImageUrl,
-                DefaultUnit = localizeUnit
-                    ? p.Translations.Where(t => t.LanguageId == targetLangId && t.Unit != null).Select(t => t.Unit).FirstOrDefault() ?? p.Unit
-                    : p.Unit,
+                DefaultUnit = p.Unit,
                 DefaultShelfLifeDays = p.DefaultShelfLifeDays ?? 7,
                 CategoryId = p.CategoryId,
                 CategoryName = p.Category.Translations.Where(t => t.LanguageId == targetLangId).Select(t => t.Name).FirstOrDefault() ?? p.Category.Name,
@@ -82,9 +79,9 @@ namespace Granary.Api.Services.Catalog
                 );
             }
 
-            var results = await ProjectToDto(
-                    dbQuery.OrderBy(p => p.Name).Take(50),
-                    targetLangId)
+            var results = await ProjectToDto(dbQuery, targetLangId)
+                .OrderBy(p => p.Name)
+                .Take(50)
                 .ToListAsync(ct);
 
             return ServiceResult<IEnumerable<CatalogProductDto>>.Success(results);
@@ -92,14 +89,11 @@ namespace Granary.Api.Services.Catalog
 
         public async Task<ServiceResult<AdminCatalogProductsPageDto>> SearchForAdminAsync(
             AdminCatalogProductsQueryDto query,
-            string lang = "pl",
             CancellationToken ct = default)
         {
             const int maxPageSize = 100;
             var page = Math.Max(query.Page, 1);
             var pageSize = Math.Clamp(query.PageSize, 1, maxPageSize);
-
-            var targetLangId = (await _localizationService.ResolveLanguageAsync(lang, ct)).Id;
 
             var products = _dbContext.Products.AsNoTracking();
 
@@ -138,8 +132,39 @@ namespace Granary.Api.Services.Catalog
                 .Skip((page - 1) * pageSize)
                 .Take(pageSize);
 
-            var items = await ProjectToDto(pageQuery, targetLangId, localizeUnit: false)
+            var rawItems = await pageQuery
+                .Select(p => new
+                {
+                    p.Id,
+                    p.Name,
+                    p.ImageUrl,
+                    p.Unit,
+                    p.DefaultShelfLifeDays,
+                    p.CategoryId,
+                    CategoryName = p.Category.Name,
+                    CategoryImageUrl = p.Category.ImageUrl,
+                    p.CreatedByUserId,
+                    Translations = p.Translations
+                        .Select(t => new { Code = t.Language.Code, t.Name })
+                        .ToList()
+                })
                 .ToListAsync(ct);
+
+            var items = rawItems.Select(p => new CatalogProductDto
+            {
+                Id = p.Id,
+                Name = p.Name,
+                ImageUrl = p.ImageUrl,
+                DefaultUnit = p.Unit,
+                DefaultShelfLifeDays = p.DefaultShelfLifeDays ?? 7,
+                CategoryId = p.CategoryId,
+                CategoryName = p.CategoryName,
+                CategoryImageUrl = p.CategoryImageUrl,
+                CreatedByUserId = p.CreatedByUserId,
+                Translations = p.Translations
+                    .GroupBy(t => t.Code, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First().Name, StringComparer.OrdinalIgnoreCase)
+            }).ToList();
 
             var customCount = await _dbContext.Products.CountAsync(p => p.CreatedByUserId != null, ct);
 
@@ -211,9 +236,17 @@ namespace Granary.Api.Services.Catalog
             };
 
             _dbContext.Products.Add(product);
+
+            if (actor.IsAdmin && createDto.Translations is { Count: > 0 })
+            {
+                await ApplyProductTranslationsAsync(product, createDto.Translations, removeUnmanaged: false, ct);
+            }
+
             await _dbContext.SaveChangesAsync(ct);
 
-            return await GetByIdAsync(product.Id, actor, ct: ct);
+            return actor.IsAdmin
+                ? await GetAdminDtoByIdAsync(product.Id, ct)
+                : await GetByIdAsync(product.Id, actor, ct: ct);
         }
 
         public async Task<ServiceResult<CatalogProductDto>> UpdateAsync(
@@ -252,14 +285,27 @@ namespace Granary.Api.Services.Catalog
                 return ServiceResult<CatalogProductDto>.Failure(imageResult.Error);
             }
 
-            ApplyProductRename(product, updateDto.Name.Trim());
+            var trimmedName = updateDto.Name.Trim();
+            var baseNameChanged = !string.Equals(product.Name, trimmedName, StringComparison.Ordinal);
+            if (actor.IsAdmin && updateDto.Translations is { Count: > 0 })
+            {
+                product.Name = trimmedName;
+                await ApplyProductTranslationsAsync(product, updateDto.Translations, removeUnmanaged: baseNameChanged, ct);
+            }
+            else
+            {
+                ApplyProductRename(product, trimmedName);
+            }
+
             product.CategoryId = updateDto.CategoryId;
             product.ImageUrl = imageResult.Data;
             product.Unit = !string.IsNullOrWhiteSpace(updateDto.DefaultUnit) ? updateDto.DefaultUnit.Trim() : "szt.";
             product.DefaultShelfLifeDays = updateDto.DefaultShelfLifeDays;
 
             await _dbContext.SaveChangesAsync(ct);
-            return await GetByIdAsync(product.Id, actor, ct: ct);
+            return actor.IsAdmin
+                ? await GetAdminDtoByIdAsync(product.Id, ct)
+                : await GetByIdAsync(product.Id, actor, ct: ct);
         }
 
         public async Task<ServiceResult<bool>> DeleteAsync(
@@ -699,6 +745,117 @@ namespace Granary.Api.Services.Catalog
                     _dbContext.ProductTranslations.RemoveRange(product.Translations);
                 }
             }
+        }
+
+        private async Task ApplyProductTranslationsAsync(
+            Product product,
+            Dictionary<string, string?> submittedTranslations,
+            bool removeUnmanaged = false,
+            CancellationToken ct = default)
+        {
+            var activeLanguages = await _localizationService.GetActiveLanguagesAsync(ct);
+            var nonDefaultByCode = activeLanguages
+                .Where(l => !l.IsDefault)
+                .ToDictionary(l => l.Code.Trim(), l => l.Id, StringComparer.OrdinalIgnoreCase);
+
+            var normalizedByLangId = new Dictionary<Guid, string?>();
+            foreach (var (langCode, rawValue) in submittedTranslations)
+            {
+                if (nonDefaultByCode.TryGetValue(langCode.Trim(), out var langId))
+                {
+                    normalizedByLangId[langId] = rawValue;
+                }
+            }
+
+            var existingByLangId = product.Translations.ToDictionary(t => t.LanguageId);
+
+            if (removeUnmanaged)
+            {
+                foreach (var (langId, existing) in existingByLangId.ToList())
+                {
+                    if (!normalizedByLangId.ContainsKey(langId))
+                    {
+                        _dbContext.ProductTranslations.Remove(existing);
+                        product.Translations.Remove(existing);
+                        existingByLangId.Remove(langId);
+                    }
+                }
+            }
+
+            foreach (var (langId, rawValue) in normalizedByLangId)
+            {
+                var trimmed = rawValue?.Trim();
+                if (string.IsNullOrWhiteSpace(trimmed))
+                {
+                    if (existingByLangId.TryGetValue(langId, out var existing))
+                    {
+                        _dbContext.ProductTranslations.Remove(existing);
+                        product.Translations.Remove(existing);
+                        existingByLangId.Remove(langId);
+                    }
+                    continue;
+                }
+
+                var truncated = trimmed.Length > 200 ? trimmed[..200] : trimmed;
+                if (existingByLangId.TryGetValue(langId, out var toUpdate))
+                {
+                    toUpdate.Name = truncated;
+                }
+                else
+                {
+                    var added = new ProductTranslation
+                    {
+                        Id = Guid.NewGuid(),
+                        ProductId = product.Id,
+                        LanguageId = langId,
+                        Name = truncated
+                    };
+                    _dbContext.ProductTranslations.Add(added);
+                    product.Translations.Add(added);
+                    existingByLangId[langId] = added;
+                }
+            }
+        }
+
+        private async Task<ServiceResult<CatalogProductDto>> GetAdminDtoByIdAsync(Guid id, CancellationToken ct)
+        {
+            var raw = await _dbContext.Products
+                .AsNoTracking()
+                .Where(p => p.Id == id)
+                .Select(p => new
+                {
+                    p.Id,
+                    p.Name,
+                    p.ImageUrl,
+                    p.Unit,
+                    p.DefaultShelfLifeDays,
+                    p.CategoryId,
+                    CategoryName = p.Category.Name,
+                    CategoryImageUrl = p.Category.ImageUrl,
+                    p.CreatedByUserId,
+                    Translations = p.Translations
+                        .Select(t => new { Code = t.Language.Code, t.Name })
+                        .ToList()
+                })
+                .FirstOrDefaultAsync(ct);
+
+            return raw != null
+                ? ServiceResult<CatalogProductDto>.Success(new CatalogProductDto
+                {
+                    Id = raw.Id,
+                    Name = raw.Name,
+                    ImageUrl = raw.ImageUrl,
+                    DefaultUnit = raw.Unit,
+                    DefaultShelfLifeDays = raw.DefaultShelfLifeDays ?? 7,
+                    CategoryId = raw.CategoryId,
+                    CategoryName = raw.CategoryName,
+                    CategoryImageUrl = raw.CategoryImageUrl,
+                    CreatedByUserId = raw.CreatedByUserId,
+                    Translations = raw.Translations
+                        .GroupBy(t => t.Code, StringComparer.OrdinalIgnoreCase)
+                        .ToDictionary(g => g.Key, g => g.First().Name, StringComparer.OrdinalIgnoreCase)
+                })
+                : ServiceResult<CatalogProductDto>.NotFound("Product.NotFound", $"Produkt w katalogu o ID '{id}' nie został znaleziony.");
         }
     }
 }

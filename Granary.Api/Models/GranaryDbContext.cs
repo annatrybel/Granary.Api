@@ -22,7 +22,6 @@ namespace Granary.Api.Models
         public DbSet<ShoppingListItem> ShoppingListItems { get; set; }
         public DbSet<UserRecipeInteraction> UserRecipeInteractions { get; set; }
         public DbSet<Language> Languages { get; set; }
-        public DbSet<UiTranslation> UiTranslations { get; set; }
         public DbSet<ProductTranslation> ProductTranslations { get; set; }
         public DbSet<RecipeTranslation> RecipeTranslations { get; set; }
         public DbSet<CategoryTranslation> CategoryTranslations { get; set; }
@@ -88,11 +87,6 @@ namespace Granary.Api.Models
             // Unikalność kodu języka (np. tylko jedno "pl")
             builder.Entity<Language>()
                 .HasIndex(l => l.Code)
-                .IsUnique();
-
-            // Klucz tłumaczenia + Język muszą być unikalne
-            builder.Entity<UiTranslation>()
-                .HasIndex(t => new { t.Key, t.LanguageId })
                 .IsUnique();
 
             // Unikalność tłumaczenia produktu dla konkretnego języka

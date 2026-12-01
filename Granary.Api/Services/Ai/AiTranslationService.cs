@@ -12,6 +12,11 @@ namespace Granary.Api.Services.Ai;
 
 public sealed class AiTranslationService : IAiTranslationService
 {
+    private const int ProductNameMaxLength = 200;
+    private const int RecipeTitleMaxLength = 200;
+    private const int CategoryNameMaxLength = 100;
+    private const int DietNameMaxLength = 100;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -33,6 +38,7 @@ public sealed class AiTranslationService : IAiTranslationService
     }
 
     public async Task<ServiceResult<AiTranslationSyncResultDto>> SyncMissingTranslationsWithAiAsync(
+        Action<AiTranslationSyncProgress>? onProgress = null,
         CancellationToken ct = default)
     {
         if (!_groqClient.IsConfigured)
@@ -57,137 +63,44 @@ public sealed class AiTranslationService : IAiTranslationService
         if (targetLanguages.Count == 0)
         {
             return ServiceResult<AiTranslationSyncResultDto>.Success(
-                new AiTranslationSyncResultDto(true, 0, "Brak aktywnych języków docelowych."));
+                new AiTranslationSyncResultDto(true, 0, "Brak aktywnych języków docelowych.", Errors: []));
         }
 
-        var uiOutcome = await SyncUiTranslationsAsync(defaultLang.Id, targetLanguages, ct);
-        var productsOutcome = await SyncProductsAsync(targetLanguages, ct);
-        var categoriesOutcome = await SyncCategoriesAsync(targetLanguages, ct);
-        var dietsOutcome = await SyncDietsAsync(targetLanguages, ct);
-        var recipesOutcome = await SyncRecipesAsync(targetLanguages, ct);
+        var state = new SyncAccumulator(onProgress);
 
-        if (uiOutcome.AddedCount > 0)
-        {
-            await _localizationService.InvalidateUiDictionariesAsync(ct);
-        }
+        state.SetStage("products");
+        await SyncProductsAsync(defaultLang, targetLanguages, state, ct);
 
-        var firstError = uiOutcome.FirstError
-            ?? productsOutcome.FirstError
-            ?? categoriesOutcome.FirstError
-            ?? dietsOutcome.FirstError
-            ?? recipesOutcome.FirstError;
+        state.SetStage("categories");
+        await SyncCategoriesAsync(defaultLang, targetLanguages, state, ct);
 
-        if (firstError is not null)
-        {
-            return ServiceResult<AiTranslationSyncResultDto>.Failure(firstError);
-        }
+        state.SetStage("diets");
+        await SyncDietsAsync(defaultLang, targetLanguages, state, ct);
 
-        var total = uiOutcome.AddedCount
-            + productsOutcome.AddedCount
-            + categoriesOutcome.AddedCount
-            + dietsOutcome.AddedCount
-            + recipesOutcome.AddedCount;
+        state.SetStage("recipes");
+        await SyncRecipesAsync(defaultLang, targetLanguages, state, ct);
 
-        var message = $"Synchronizacja zakończona: UI ({uiOutcome.AddedCount}), Produkty ({productsOutcome.AddedCount}), Kategorie ({categoriesOutcome.AddedCount}), Diety ({dietsOutcome.AddedCount}), Przepisy ({recipesOutcome.AddedCount}). Łącznie: {total}.";
+        var total = state.ProductsCount + state.CategoriesCount + state.DietsCount + state.RecipesCount;
+        var hasErrors = state.Errors.Count > 0;
+        var message = $"Synchronizacja zakończona: Produkty ({state.ProductsCount}), Kategorie ({state.CategoriesCount}), Diety ({state.DietsCount}), Przepisy ({state.RecipesCount}). Łącznie: {total}.";
 
         return ServiceResult<AiTranslationSyncResultDto>.Success(new AiTranslationSyncResultDto(
-            true,
+            !hasErrors,
             total,
             message,
-            uiOutcome.AddedCount,
-            productsOutcome.AddedCount,
-            categoriesOutcome.AddedCount,
-            dietsOutcome.AddedCount,
-            recipesOutcome.AddedCount));
+            state.ProductsCount,
+            state.CategoriesCount,
+            state.DietsCount,
+            state.RecipesCount,
+            state.Errors.AsReadOnly()));
     }
 
-    private async Task<SyncOutcome> SyncUiTranslationsAsync(
-        Guid defaultLangId,
+    private async Task SyncProductsAsync(
+        ResolvedLanguage sourceLang,
         List<Language> targetLanguages,
+        SyncAccumulator state,
         CancellationToken ct)
     {
-        var baseTranslations = await _context.UiTranslations
-            .AsNoTracking()
-            .Where(t => t.LanguageId == defaultLangId)
-            .ToDictionaryAsync(t => t.Key, t => t.Value, ct);
-
-        if (baseTranslations.Count == 0)
-        {
-            return SyncOutcome.Empty;
-        }
-
-        var totalAdded = 0;
-        ServiceError? firstError = null;
-
-        foreach (var targetLang in targetLanguages)
-        {
-            var existingKeys = await _context.UiTranslations
-                .Where(t => t.LanguageId == targetLang.Id)
-                .Select(t => t.Key)
-                .ToHashSetAsync(ct);
-
-            var missing = baseTranslations
-                .Where(pair => !existingKeys.Contains(pair.Key))
-                .ToList();
-
-            foreach (var chunk in missing.Chunk(25))
-            {
-                var chunkDict = chunk.ToDictionary(pair => pair.Key, pair => pair.Value);
-                var systemPrompt = "You are a professional software localizer. Output only a raw valid JSON object. Keep keys unchanged. No markdown, no explanations.";
-                var userPrompt = $"Translate the values of this JSON dictionary from Polish to {targetLang.Name} ({targetLang.Code}):\n{JsonSerializer.Serialize(chunkDict, JsonOptions)}";
-
-                var groqResult = await _groqClient.CompleteChatJsonAsync<Dictionary<string, string?>>(
-                    systemPrompt,
-                    userPrompt,
-                    maxTokens: 4096,
-                    upstreamErrorMessage: "Błąd komunikacji z modelem AI podczas tłumaczenia fraz UI.",
-                    ct: ct);
-
-                if (groqResult.IsFailure)
-                {
-                    firstError ??= groqResult.Error;
-                    continue;
-                }
-
-                var chunkKeys = chunk.Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
-                var insertedInChunk = new HashSet<string>(StringComparer.Ordinal);
-                var chunkAdded = 0;
-
-                foreach (var (key, value) in groqResult.Data)
-                {
-                    if (string.IsNullOrWhiteSpace(value)
-                        || !chunkKeys.Contains(key)
-                        || !insertedInChunk.Add(key))
-                    {
-                        continue;
-                    }
-
-                    _context.UiTranslations.Add(new UiTranslation
-                    {
-                        Id = Guid.NewGuid(),
-                        LanguageId = targetLang.Id,
-                        Key = key,
-                        Value = value.Trim()
-                    });
-                    chunkAdded++;
-                }
-
-                if (chunkAdded > 0)
-                {
-                    await _context.SaveChangesAsync(ct);
-                    totalAdded += chunkAdded;
-                }
-            }
-        }
-
-        return new SyncOutcome(totalAdded, firstError);
-    }
-
-    private async Task<SyncOutcome> SyncProductsAsync(List<Language> targetLanguages, CancellationToken ct)
-    {
-        var totalAdded = 0;
-        ServiceError? firstError = null;
-
         foreach (var targetLang in targetLanguages)
         {
             var missing = await _context.Products
@@ -196,7 +109,8 @@ public sealed class AiTranslationService : IAiTranslationService
                 .Select(p => new NamedEntity(p.Id, p.Name))
                 .ToListAsync(ct);
 
-            var outcome = await TranslateNamedEntitiesForLanguageAsync(
+            await TranslateNamedEntitiesForLanguageAsync(
+                sourceLang,
                 targetLang,
                 missing,
                 chunkSize: 35,
@@ -207,22 +121,20 @@ public sealed class AiTranslationService : IAiTranslationService
                     Id = Guid.NewGuid(),
                     ProductId = productId,
                     LanguageId = targetLang.Id,
-                    Name = name
+                    Name = Truncate(name, ProductNameMaxLength)
                 }),
+                onChunkSaved: added => state.AddProducts(added),
+                onError: err => state.AddError(err),
                 ct);
-
-            totalAdded += outcome.AddedCount;
-            firstError ??= outcome.FirstError;
         }
-
-        return new SyncOutcome(totalAdded, firstError);
     }
 
-    private async Task<SyncOutcome> SyncCategoriesAsync(List<Language> targetLanguages, CancellationToken ct)
+    private async Task SyncCategoriesAsync(
+        ResolvedLanguage sourceLang,
+        List<Language> targetLanguages,
+        SyncAccumulator state,
+        CancellationToken ct)
     {
-        var totalAdded = 0;
-        ServiceError? firstError = null;
-
         foreach (var targetLang in targetLanguages)
         {
             var missing = await _context.Categories
@@ -231,7 +143,8 @@ public sealed class AiTranslationService : IAiTranslationService
                 .Select(c => new NamedEntity(c.Id, c.Name))
                 .ToListAsync(ct);
 
-            var outcome = await TranslateNamedEntitiesForLanguageAsync(
+            await TranslateNamedEntitiesForLanguageAsync(
+                sourceLang,
                 targetLang,
                 missing,
                 chunkSize: 25,
@@ -242,22 +155,20 @@ public sealed class AiTranslationService : IAiTranslationService
                     Id = Guid.NewGuid(),
                     CategoryId = categoryId,
                     LanguageId = targetLang.Id,
-                    Name = name.Length > 100 ? name[..100] : name
+                    Name = Truncate(name, CategoryNameMaxLength)
                 }),
+                onChunkSaved: added => state.AddCategories(added),
+                onError: err => state.AddError(err),
                 ct);
-
-            totalAdded += outcome.AddedCount;
-            firstError ??= outcome.FirstError;
         }
-
-        return new SyncOutcome(totalAdded, firstError);
     }
 
-    private async Task<SyncOutcome> SyncDietsAsync(List<Language> targetLanguages, CancellationToken ct)
+    private async Task SyncDietsAsync(
+        ResolvedLanguage sourceLang,
+        List<Language> targetLanguages,
+        SyncAccumulator state,
+        CancellationToken ct)
     {
-        var totalAdded = 0;
-        ServiceError? firstError = null;
-
         foreach (var targetLang in targetLanguages)
         {
             var missing = await _context.Diets
@@ -266,7 +177,8 @@ public sealed class AiTranslationService : IAiTranslationService
                 .Select(d => new NamedEntity(d.Id, d.Name))
                 .ToListAsync(ct);
 
-            var outcome = await TranslateNamedEntitiesForLanguageAsync(
+            await TranslateNamedEntitiesForLanguageAsync(
+                sourceLang,
                 targetLang,
                 missing,
                 chunkSize: 25,
@@ -276,22 +188,20 @@ public sealed class AiTranslationService : IAiTranslationService
                 {
                     DietId = dietId,
                     LanguageId = targetLang.Id,
-                    Name = name
+                    Name = Truncate(name, DietNameMaxLength)
                 }),
+                onChunkSaved: added => state.AddDiets(added),
+                onError: err => state.AddError(err),
                 ct);
-
-            totalAdded += outcome.AddedCount;
-            firstError ??= outcome.FirstError;
         }
-
-        return new SyncOutcome(totalAdded, firstError);
     }
 
-    private async Task<SyncOutcome> SyncRecipesAsync(List<Language> targetLanguages, CancellationToken ct)
+    private async Task SyncRecipesAsync(
+        ResolvedLanguage sourceLang,
+        List<Language> targetLanguages,
+        SyncAccumulator state,
+        CancellationToken ct)
     {
-        var totalAdded = 0;
-        ServiceError? firstError = null;
-
         foreach (var targetLang in targetLanguages)
         {
             var missing = await _context.Recipes
@@ -306,7 +216,7 @@ public sealed class AiTranslationService : IAiTranslationService
                     r => r.Id.ToString(),
                     r => new RecipeTranslationPayload(r.Title, r.Instructions));
                 var systemPrompt = "You are a professional culinary chef and translator. Output only raw valid JSON object. Keep the GUID keys and object structure exactly as provided. No markdown.";
-                var userPrompt = $"Translate the Title and Instructions of these recipes from Polish to {targetLang.Name} ({targetLang.Code}):\n{JsonSerializer.Serialize(chunkDict, JsonOptions)}";
+                var userPrompt = $"Translate the Title and Instructions of these recipes from {sourceLang.Name} ({sourceLang.Code}) to {targetLang.Name} ({targetLang.Code}):\n{JsonSerializer.Serialize(chunkDict, JsonOptions)}";
 
                 var groqResult = await _groqClient.CompleteChatJsonAsync<Dictionary<string, RecipeTranslationPayload?>>(
                     systemPrompt,
@@ -317,7 +227,7 @@ public sealed class AiTranslationService : IAiTranslationService
 
                 if (groqResult.IsFailure)
                 {
-                    firstError ??= groqResult.Error;
+                    state.AddError($"[{targetLang.Code}/recipes] {groqResult.Error.Description}");
                     continue;
                 }
 
@@ -341,7 +251,7 @@ public sealed class AiTranslationService : IAiTranslationService
                         Id = Guid.NewGuid(),
                         RecipeId = recipeId,
                         LanguageId = targetLang.Id,
-                        Title = payload.Title.Trim(),
+                        Title = Truncate(payload.Title.Trim(), RecipeTitleMaxLength),
                         Instructions = payload.Instructions ?? string.Empty
                     });
                     chunkAdded++;
@@ -350,36 +260,34 @@ public sealed class AiTranslationService : IAiTranslationService
                 if (chunkAdded > 0)
                 {
                     await _context.SaveChangesAsync(ct);
-                    totalAdded += chunkAdded;
+                    state.AddRecipes(chunkAdded);
                 }
             }
         }
-
-        return new SyncOutcome(totalAdded, firstError);
     }
 
-    private async Task<SyncOutcome> TranslateNamedEntitiesForLanguageAsync(
+    private async Task TranslateNamedEntitiesForLanguageAsync(
+        ResolvedLanguage sourceLang,
         Language targetLang,
         List<NamedEntity> missing,
         int chunkSize,
         string entityPromptLabel,
         string upstreamErrorMessage,
         Action<Guid, string> addEntity,
+        Action<int> onChunkSaved,
+        Action<string> onError,
         CancellationToken ct)
     {
         if (missing.Count == 0)
         {
-            return SyncOutcome.Empty;
+            return;
         }
-
-        var totalAdded = 0;
-        ServiceError? firstError = null;
 
         foreach (var chunk in missing.Chunk(chunkSize))
         {
             var chunkDict = chunk.ToDictionary(item => item.Id.ToString(), item => item.Name);
             var systemPrompt = $"You are a culinary translator. Output only raw valid JSON object mapping input GUID keys to translated {entityPromptLabel}. No markdown formatting, no explanations.";
-            var userPrompt = $"Translate these {entityPromptLabel} from Polish to {targetLang.Name} ({targetLang.Code}). Keep the GUID keys exactly as provided:\n{JsonSerializer.Serialize(chunkDict, JsonOptions)}";
+            var userPrompt = $"Translate these {entityPromptLabel} from {sourceLang.Name} ({sourceLang.Code}) to {targetLang.Name} ({targetLang.Code}). Keep the GUID keys exactly as provided:\n{JsonSerializer.Serialize(chunkDict, JsonOptions)}";
 
             var groqResult = await _groqClient.CompleteChatJsonAsync<Dictionary<string, string?>>(
                 systemPrompt,
@@ -390,7 +298,7 @@ public sealed class AiTranslationService : IAiTranslationService
 
             if (groqResult.IsFailure)
             {
-                firstError ??= groqResult.Error;
+                onError($"[{targetLang.Code}/{entityPromptLabel}] {groqResult.Error.Description}");
                 continue;
             }
 
@@ -415,16 +323,67 @@ public sealed class AiTranslationService : IAiTranslationService
             if (chunkAdded > 0)
             {
                 await _context.SaveChangesAsync(ct);
-                totalAdded += chunkAdded;
+                onChunkSaved(chunkAdded);
             }
         }
-
-        return new SyncOutcome(totalAdded, firstError);
     }
 
-    private readonly record struct SyncOutcome(int AddedCount, ServiceError? FirstError)
+    private static string Truncate(string value, int maxLength)
+        => value.Length > maxLength ? value[..maxLength] : value;
+
+    private sealed class SyncAccumulator(Action<AiTranslationSyncProgress>? onProgress)
     {
-        public static SyncOutcome Empty => new(0, null);
+        private string _stage = "products";
+        public int ProductsCount { get; private set; }
+        public int CategoriesCount { get; private set; }
+        public int DietsCount { get; private set; }
+        public int RecipesCount { get; private set; }
+        public List<string> Errors { get; } = [];
+
+        public void SetStage(string stage)
+        {
+            _stage = stage;
+            Report();
+        }
+
+        public void AddProducts(int count)
+        {
+            ProductsCount += count;
+            Report();
+        }
+
+        public void AddCategories(int count)
+        {
+            CategoriesCount += count;
+            Report();
+        }
+
+        public void AddDiets(int count)
+        {
+            DietsCount += count;
+            Report();
+        }
+
+        public void AddRecipes(int count)
+        {
+            RecipesCount += count;
+            Report();
+        }
+
+        public void AddError(string error)
+        {
+            Errors.Add(error);
+            Report();
+        }
+
+        private void Report() =>
+            onProgress?.Invoke(new AiTranslationSyncProgress(
+                _stage,
+                ProductsCount,
+                CategoriesCount,
+                DietsCount,
+                RecipesCount,
+                Errors.ToArray()));
     }
 
     private readonly record struct NamedEntity(Guid Id, string Name);

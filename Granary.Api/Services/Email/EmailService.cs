@@ -1,7 +1,9 @@
-﻿using System.Net;
+using System.Globalization;
+using System.Net;
 using Granary.Api.Models.Dto.Contact;
 using Granary.Api.Models.Settings;
 using Granary.Api.Services.Errors;
+using Granary.Api.Services.Localization;
 using Granary.Api.Services.Results;
 using Microsoft.AspNetCore.Identity.UI.Services;
 using Microsoft.Extensions.Options;
@@ -24,8 +26,10 @@ namespace Granary.Api.Services.Email
             _emailOptions = emailOptions.Value;
         }
 
-
-        public async Task<ServiceResult> SendContactMessageToAdminAsync(ContactMessageDto message, string? verifiedCallerEmail = null)
+        public async Task<ServiceResult> SendContactMessageToAdminAsync(
+            ContactMessageDto message,
+            string? verifiedCallerEmail = null,
+            string? callerLanguageCode = null)
         {
             try
             {
@@ -73,7 +77,12 @@ namespace Granary.Api.Services.Email
                 await _emailSender.SendEmailAsync(adminEmail, emailSubject, emailBody);
                 if (!string.IsNullOrWhiteSpace(verifiedCallerEmail))
                 {
-                    await SendContactConfirmationToUserAsync(verifiedCallerEmail, message.Name, safeSubject, safeMessage);
+                    await SendContactConfirmationToUserAsync(
+                        verifiedCallerEmail,
+                        message.Name,
+                        safeSubject,
+                        safeMessage,
+                        callerLanguageCode);
                 }
 
                 return ServiceResult.Success();
@@ -85,27 +94,37 @@ namespace Granary.Api.Services.Email
             }
         }
 
-        private async Task SendContactConfirmationToUserAsync(string verifiedRecipientEmail, string? senderName, string safeSubject, string safeMessageHtml)
+        private async Task SendContactConfirmationToUserAsync(
+            string verifiedRecipientEmail,
+            string? senderName,
+            string safeSubject,
+            string safeMessageHtml,
+            string? languageCode)
         {
             try
             {
-                string confirmationSubject = "Potwierdzenie otrzymania wiadomości – Smart Pantry";
+                var res = BackendResources.ForLanguage(languageCode);
+                var safeDisplayName = WebUtility.HtmlEncode(
+                    string.IsNullOrWhiteSpace(senderName) ? res.DefaultUserGreeting : senderName.Trim());
+                var greetingHtml = string.Format(CultureInfo.InvariantCulture, res.EmailContactConfirmationGreetingFormat, safeDisplayName);
+                var bodyHtml = string.Format(CultureInfo.InvariantCulture, res.EmailContactConfirmationBodyFormat, safeSubject);
+
                 string confirmationBody = $"""
 
                                                                <div style='font-family: Arial, sans-serif; color: #1B1C18; line-height: 1.6; max-width: 600px;'>
-                                                                   <h2 style='color: #536500;'>Dziękujemy za kontakt!</h2>
-                                                                   <p>Witaj <strong>{WebUtility.HtmlEncode(senderName ?? "Użytkowniku")}</strong>,</p>
-                                                                   <p>Otrzymaliśmy Twoją wiadomość w sprawie: <em>{safeSubject}</em>. Nasz zespół odpowie na nią bezpośrednio na ten adres e-mail.</p>
+                                                                   <h2 style='color: #536500;'>{res.EmailContactConfirmationHeading}</h2>
+                                                                   <p>{greetingHtml}</p>
+                                                                   <p>{bodyHtml}</p>
                                                                    <div style='background-color: #F6F3F2; padding: 14px; border-left: 4px solid #536500; border-radius: 4px; margin: 16px 0; font-size: 13px;'>
                                                                        {safeMessageHtml}
                                                                    </div>
                                                                    <hr style='border: none; border-top: 1px solid #E1E3D5; margin: 20px 0;'>
-                                                                   <p style='color: #536500; font-weight: bold;'>Zespół Smart Pantry</p>
+                                                                   <p style='color: #536500; font-weight: bold;'>{res.EmailSignatureTeam}</p>
                                                                </div>
                                                            
                                            """;
 
-                await _emailSender.SendEmailAsync(verifiedRecipientEmail, confirmationSubject, confirmationBody);
+                await _emailSender.SendEmailAsync(verifiedRecipientEmail, res.EmailContactConfirmationSubject, confirmationBody);
             }
             catch (Exception ex)
             {
@@ -113,11 +132,16 @@ namespace Granary.Api.Services.Email
             }
         }
 
-        public async Task<ServiceResult> SendAccountActivationEmailAsync(string recipientEmail, string userName, string activationUrl)
+        public async Task<ServiceResult> SendAccountActivationEmailAsync(
+            string recipientEmail,
+            string? userName,
+            string activationUrl,
+            string? languageCode = null)
         {
             try
             {
-                string templatePath = ResolveTemplatePath("AccountActivationEmail.html");
+                var res = BackendResources.ForLanguage(languageCode);
+                string templatePath = ResolveTemplatePath("AccountActivationEmail.html", res.LanguageCode);
                 if (!File.Exists(templatePath))
                 {
                     _logger.LogError("Nie znaleziono szablonu email: {TemplatePath}", templatePath);
@@ -125,11 +149,11 @@ namespace Granary.Api.Services.Email
                 }
 
                 string body = await File.ReadAllTextAsync(templatePath);
-                body = body.Replace("{UserName}", WebUtility.HtmlEncode(userName));
+                body = body.Replace("{UserName}", WebUtility.HtmlEncode(ResolveUserGreeting(userName, res)));
                 body = body.Replace("{ActivationUrl}", WebUtility.HtmlEncode(activationUrl));
 
-                await _emailSender.SendEmailAsync(recipientEmail, "Aktywuj swoje konto – Smart Pantry", body);
-                _logger.LogInformation("Wysłano e-mail aktywacyjny na adres {RecipientEmail}", recipientEmail);
+                await _emailSender.SendEmailAsync(recipientEmail, res.EmailAccountActivationSubject, body);
+                _logger.LogInformation("Wysłano e-mail aktywacyjny na adres {RecipientEmail} ({Lang})", recipientEmail, res.LanguageCode);
                 return ServiceResult.Success();
             }
             catch (Exception ex)
@@ -139,11 +163,16 @@ namespace Granary.Api.Services.Email
             }
         }
 
-        public async Task<ServiceResult> SendPasswordResetEmailAsync(string recipientEmail, string userName, string resetUrl)
+        public async Task<ServiceResult> SendPasswordResetEmailAsync(
+            string recipientEmail,
+            string? userName,
+            string resetUrl,
+            string? languageCode = null)
         {
             try
             {
-                string templatePath = ResolveTemplatePath("ForgotPasswordEmail.html");
+                var res = BackendResources.ForLanguage(languageCode);
+                string templatePath = ResolveTemplatePath("ForgotPasswordEmail.html", res.LanguageCode);
                 if (!File.Exists(templatePath))
                 {
                     _logger.LogError("Nie znaleziono szablonu email: {TemplatePath}", templatePath);
@@ -151,10 +180,10 @@ namespace Granary.Api.Services.Email
                 }
 
                 string body = await File.ReadAllTextAsync(templatePath);
-                body = body.Replace("{UserName}", WebUtility.HtmlEncode(userName));
+                body = body.Replace("{UserName}", WebUtility.HtmlEncode(ResolveUserGreeting(userName, res)));
                 body = body.Replace("{CallbackUrl}", WebUtility.HtmlEncode(resetUrl));
 
-                await _emailSender.SendEmailAsync(recipientEmail, "Reset hasła – Smart Pantry", body);
+                await _emailSender.SendEmailAsync(recipientEmail, res.EmailPasswordResetSubject, body);
                 return ServiceResult.Success();
             }
             catch (Exception ex)
@@ -169,18 +198,29 @@ namespace Granary.Api.Services.Email
             string recipientEmail,
             string pantryName,
             string invitationUrl,
-            bool userExists)
+            bool userExists,
+            string? languageCode = null)
         {
             try
             {
+                var res = BackendResources.ForLanguage(languageCode);
                 string cleanSenderName = StripHeaderLineBreaks(senderName);
                 string cleanPantryName = StripHeaderLineBreaks(pantryName);
-                string subject = $"{cleanSenderName} zaprasza Cię do wspólnej spiżarni '{cleanPantryName}'!";
+                string subject = string.Format(
+                    CultureInfo.InvariantCulture,
+                    res.EmailSharedPantryInvitationSubjectFormat,
+                    cleanSenderName,
+                    cleanPantryName);
                 string templateFileName = userExists
                     ? "SharedPantryInvitationExistingUser.html"
                     : "SharedPantryInvitationNewUser.html";
 
-                string? emailBody = await CreateInvitationBodyAsync(senderName, pantryName, invitationUrl, templateFileName);
+                string? emailBody = await CreateInvitationBodyAsync(
+                    senderName,
+                    pantryName,
+                    invitationUrl,
+                    templateFileName,
+                    res);
 
                 if (emailBody == null)
                 {
@@ -197,9 +237,14 @@ namespace Granary.Api.Services.Email
             }
         }
 
-        private async Task<string?> CreateInvitationBodyAsync(string? senderName, string pantryName, string invitationUrl, string templateFileName)
+        private async Task<string?> CreateInvitationBodyAsync(
+            string? senderName,
+            string pantryName,
+            string invitationUrl,
+            string templateFileName,
+            BackendResourcePack res)
         {
-            string templatePath = ResolveTemplatePath(templateFileName);
+            string templatePath = ResolveTemplatePath(templateFileName, res.LanguageCode);
             if (!File.Exists(templatePath))
             {
                 _logger.LogError("Nie znaleziono pliku szablonu email: {TemplatePath}", templatePath);
@@ -207,18 +252,24 @@ namespace Granary.Api.Services.Email
             }
 
             string content = await File.ReadAllTextAsync(templatePath);
-            content = content.Replace("{InviterName}", WebUtility.HtmlEncode(senderName ?? "Współdomownik"));
+            content = content.Replace("{InviterName}", WebUtility.HtmlEncode(
+                string.IsNullOrWhiteSpace(senderName) ? res.DefaultInviterName : senderName));
             content = content.Replace("{PantryName}", WebUtility.HtmlEncode(pantryName));
             content = content.Replace("{InvitationUrl}", WebUtility.HtmlEncode(invitationUrl));
 
             return content;
         }
 
-        public async Task<ServiceResult> SendAccountSetupAsync(string recipientEmail, string userName, string setupUrl)
+        public async Task<ServiceResult> SendAccountSetupAsync(
+            string recipientEmail,
+            string? userName,
+            string setupUrl,
+            string? languageCode = null)
         {
             try
             {
-                string templatePath = ResolveTemplatePath("AccountSetupEmail.html");
+                var res = BackendResources.ForLanguage(languageCode);
+                string templatePath = ResolveTemplatePath("AccountSetupEmail.html", res.LanguageCode);
                 if (!File.Exists(templatePath))
                 {
                     _logger.LogError("Nie znaleziono szablonu email: {TemplatePath}", templatePath);
@@ -226,10 +277,10 @@ namespace Granary.Api.Services.Email
                 }
 
                 string body = await File.ReadAllTextAsync(templatePath);
-                body = body.Replace("{UserName}", WebUtility.HtmlEncode(userName));
+                body = body.Replace("{UserName}", WebUtility.HtmlEncode(ResolveUserGreeting(userName, res)));
                 body = body.Replace("{SetupUrl}", WebUtility.HtmlEncode(setupUrl));
 
-                await _emailSender.SendEmailAsync(recipientEmail, "Smart Pantry - ustaw hasło do swojego konta", body);
+                await _emailSender.SendEmailAsync(recipientEmail, res.EmailAccountSetupSubject, body);
                 return ServiceResult.Success();
             }
             catch (Exception ex)
@@ -239,11 +290,16 @@ namespace Granary.Api.Services.Email
             }
         }
 
-        public async Task<ServiceResult> SendEmailChangeConfirmationAsync(string recipientEmail, string userName, string confirmUrl)
+        public async Task<ServiceResult> SendEmailChangeConfirmationAsync(
+            string recipientEmail,
+            string? userName,
+            string confirmUrl,
+            string? languageCode = null)
         {
             try
             {
-                string templatePath = ResolveTemplatePath("ChangeEmailConfirmation.html");
+                var res = BackendResources.ForLanguage(languageCode);
+                string templatePath = ResolveTemplatePath("ChangeEmailConfirmation.html", res.LanguageCode);
                 if (!File.Exists(templatePath))
                 {
                     _logger.LogError("Nie znaleziono szablonu email: {TemplatePath}", templatePath);
@@ -251,11 +307,11 @@ namespace Granary.Api.Services.Email
                 }
 
                 string body = await File.ReadAllTextAsync(templatePath);
-                body = body.Replace("{UserName}", WebUtility.HtmlEncode(userName));
+                body = body.Replace("{UserName}", WebUtility.HtmlEncode(ResolveUserGreeting(userName, res)));
                 body = body.Replace("{ConfirmUrl}", WebUtility.HtmlEncode(confirmUrl));
 
-                await _emailSender.SendEmailAsync(recipientEmail, "Potwierdź zmianę adresu e-mail – Smart Pantry", body);
-                _logger.LogInformation("Wysłano link potwierdzający zmianę e-maila na adres {RecipientEmail}", recipientEmail);
+                await _emailSender.SendEmailAsync(recipientEmail, res.EmailChangeConfirmationSubject, body);
+                _logger.LogInformation("Wysłano link potwierdzający zmianę e-maila na adres {RecipientEmail} ({Lang})", recipientEmail, res.LanguageCode);
                 return ServiceResult.Success();
             }
             catch (Exception ex)
@@ -265,6 +321,9 @@ namespace Granary.Api.Services.Email
             }
         }
 
+        private static string ResolveUserGreeting(string? userName, BackendResourcePack res)
+            => string.IsNullOrWhiteSpace(userName) ? res.DefaultUserGreeting : userName.Trim();
+
         private static string StripHeaderLineBreaks(string? value)
             => string.IsNullOrEmpty(value)
                 ? string.Empty
@@ -272,12 +331,26 @@ namespace Granary.Api.Services.Email
                        .Replace("\n", string.Empty, StringComparison.Ordinal)
                        .Trim();
 
-        private static string ResolveTemplatePath(string templateFileName)
+        private static string ResolveTemplatePath(string templateFileName, string langCode)
         {
-            string primaryPath = Path.Combine(AppContext.BaseDirectory, "Templates", templateFileName);
-            if (File.Exists(primaryPath)) return primaryPath;
+            var locale = BackendResources.NormalizeLanguageCode(langCode);
+            string[] candidates =
+            [
+                Path.Combine(AppContext.BaseDirectory, "Templates", locale, templateFileName),
+                Path.Combine(Directory.GetCurrentDirectory(), "Templates", locale, templateFileName),
+                Path.Combine(AppContext.BaseDirectory, "Templates", BackendResources.DefaultLanguageCode, templateFileName),
+                Path.Combine(Directory.GetCurrentDirectory(), "Templates", BackendResources.DefaultLanguageCode, templateFileName)
+            ];
 
-            return Path.Combine(Directory.GetCurrentDirectory(), "Templates", templateFileName);
+            foreach (var candidate in candidates)
+            {
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
+            }
+
+            return candidates[0];
         }
     }
 }

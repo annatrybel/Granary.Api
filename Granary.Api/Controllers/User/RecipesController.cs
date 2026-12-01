@@ -29,7 +29,7 @@ namespace Granary.Api.Controllers.User
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         public async Task<IActionResult> GetRecipes([FromQuery] RecipeFilterQueryDto filter, CancellationToken ct)
         {
-            var result = await _recipeService.GetFilteredRecipesAsync(CurrentActor.UserId, filter, ct);
+            var result = await _recipeService.GetFilteredRecipesAsync(CurrentActor.UserId, filter, RequestLangCode, ct);
             return HandleServiceResult(result);
         }
 
@@ -40,9 +40,9 @@ namespace Granary.Api.Controllers.User
         [ProducesResponseType(typeof(RecipeDetailDto), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-        public async Task<IActionResult> GetById(Guid id, [FromQuery] string lang = "pl", CancellationToken ct = default)
+        public async Task<IActionResult> GetById(Guid id, CancellationToken ct = default)
         {
-            var result = await _recipeService.GetByIdAsync(CurrentActor.UserId, id, lang, ct);
+            var result = await _recipeService.GetByIdAsync(CurrentActor.UserId, id, RequestLangCode, ct);
             return HandleServiceResult(result);
         }
 
@@ -117,9 +117,9 @@ namespace Granary.Api.Controllers.User
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
-        public async Task<IActionResult> Cook([FromRoute] Guid id, [FromQuery] string lang = "pl", CancellationToken ct = default)
+        public async Task<IActionResult> Cook([FromRoute] Guid id, CancellationToken ct = default)
         {
-            var result = await _recipeService.CookRecipeAsync(CurrentActor.UserId, id, lang, ct);
+            var result = await _recipeService.CookRecipeAsync(CurrentActor.UserId, id, RequestLangCode, ct);
             return HandleServiceResult(result);
         }
 
@@ -146,9 +146,9 @@ namespace Granary.Api.Controllers.User
         [HttpGet("diets")]
         [ProducesResponseType(typeof(IEnumerable<DietDto>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-        public async Task<IActionResult> GetDiets([FromQuery] string lang = "pl", CancellationToken ct = default)
+        public async Task<IActionResult> GetDiets(CancellationToken ct = default)
         {
-            var result = await _recipeService.GetDietsAsync(lang, ct);
+            var result = await _recipeService.GetDietsAsync(RequestLangCode, ct);
             return HandleServiceResult(result);
         }
     }

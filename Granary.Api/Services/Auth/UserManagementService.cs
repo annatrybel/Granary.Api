@@ -228,7 +228,11 @@ namespace Granary.Api.Services.Auth
                     isAdmin: isRoleAdmin
                 );
 
-                var emailResult = await _emailService.SendAccountSetupAsync(newUser.Email!, newUser.UserName ?? newUser.Email!, setupUrl);
+                var emailResult = await _emailService.SendAccountSetupAsync(
+                    newUser.Email!,
+                    newUser.UserName ?? newUser.Email!,
+                    setupUrl,
+                    newUser.Language);
                 if (!emailResult.IsSuccess)
                 {
                     return ServiceResult<UserDto>.Failure(emailResult.Error with
@@ -395,7 +399,8 @@ namespace Granary.Api.Services.Auth
                 var emailResult = await _emailService.SendAccountSetupAsync(
                     user.Email!,
                     user.UserName ?? user.Email!,
-                    setupUrl
+                    setupUrl,
+                    user.Language
                 );
 
                 if (!emailResult.IsSuccess)

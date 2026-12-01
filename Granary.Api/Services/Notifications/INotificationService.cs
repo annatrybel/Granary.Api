@@ -14,6 +14,7 @@ public interface INotificationService
     Task<ServiceResult<List<NotificationDto>>> GetUserNotificationsAsync(
         Guid userId,
         bool onlyUnread,
+        string? lang = null,
         CancellationToken ct = default);
 
     Task<ServiceResult<bool>> MarkNotificationAsReadAsync(

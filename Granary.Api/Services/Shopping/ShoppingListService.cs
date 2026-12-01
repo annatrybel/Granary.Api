@@ -121,12 +121,6 @@ namespace Granary.Api.Services.Shopping
                                     .Where(t => t.LanguageId == targetLangId)
                                     .Select(t => t.Name)
                                     .FirstOrDefault()
-                                : null,
-                            TranslatedUnit = i.Product != null
-                                ? i.Product.Translations
-                                    .Where(t => t.LanguageId == targetLangId && t.Unit != null)
-                                    .Select(t => t.Unit)
-                                    .FirstOrDefault()
                                 : null
                         })
                         .ToList()
@@ -151,7 +145,7 @@ namespace Granary.Api.Services.Shopping
                         ProductId = i.ProductId,
                         Name = i.TranslatedName ?? i.ProductName ?? i.Name,
                         Quantity = i.Quantity,
-                        Unit = i.TranslatedUnit ?? i.Unit,
+                        Unit = i.Unit,
                         IsBought = i.IsBought,
                         CreatedAt = i.CreatedAt
                     })

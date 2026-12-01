@@ -262,7 +262,8 @@ namespace Granary.Api.Services.Profile
                 recipientEmail: dto.RecipientEmail,
                 pantryName: dto.PantryName,
                 invitationUrl: invitationUrl,
-                userExists: userExists);
+                userExists: userExists,
+                languageCode: recipient?.Language ?? user.Language);
 
             return result.IsSuccess
                 ? ServiceResult<bool>.Success(true)
@@ -284,7 +285,7 @@ namespace Granary.Api.Services.Profile
                 ? user.Email.Trim()
                 : null;
 
-            var result = await _emailService.SendContactMessageToAdminAsync(dto, verifiedCallerEmail);
+            var result = await _emailService.SendContactMessageToAdminAsync(dto, verifiedCallerEmail, user.Language);
             return result.IsSuccess
                 ? ServiceResult<bool>.Success(true)
                 : ServiceResult<bool>.Failure(result.Error);
@@ -334,8 +335,9 @@ namespace Granary.Api.Services.Profile
 
             var emailResult = await _emailService.SendEmailChangeConfirmationAsync(
                 cleanNewEmail,
-                user.UserName ?? "Użytkowniku",
-                confirmUrl);
+                user.UserName,
+                confirmUrl,
+                user.Language);
 
             return emailResult.IsSuccess
                 ? ServiceResult<bool>.Success(true)

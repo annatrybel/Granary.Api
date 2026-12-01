@@ -1,5 +1,7 @@
 using Granary.Api.Models;
+using Granary.Api.Models.DatabaseModels;
 using Granary.Api.Models.Dto.Catalog;
+using Granary.Api.Services.Localization;
 using Granary.Api.Services.Results;
 using Granary.Api.Services.Storage;
 using Microsoft.EntityFrameworkCore;
@@ -20,28 +22,48 @@ namespace Granary.Api.Services.Catalog
     {
         private readonly GranaryDbContext _context;
         private readonly IFileStorageService _fileStorageService;
+        private readonly ILocalizationService _localizationService;
 
-        public AdminCategoryService(GranaryDbContext context, IFileStorageService fileStorageService)
+        public AdminCategoryService(
+            GranaryDbContext context,
+            IFileStorageService fileStorageService,
+            ILocalizationService localizationService)
         {
             _context = context;
             _fileStorageService = fileStorageService;
+            _localizationService = localizationService;
         }
 
         public async Task<ServiceResult<IEnumerable<CategoryDto>>> GetAllForAdminAsync()
         {
-            var categories = await _context.Categories
+            var raw = await _context.Categories
                 .AsNoTracking()
                 .OrderBy(category => category.DisplayOrder)
                 .ThenBy(category => category.Name)
-                .Select(category => new CategoryDto
+                .Select(category => new
                 {
-                    Id = category.Id,
-                    Name = category.Name,
-                    ImageUrl = category.ImageUrl,
-                    DisplayOrder = category.DisplayOrder,
-                    IsPantryStaple = category.IsPantryStaple
+                    category.Id,
+                    category.Name,
+                    category.ImageUrl,
+                    category.DisplayOrder,
+                    category.IsPantryStaple,
+                    Translations = category.Translations
+                        .Select(t => new { Code = t.Language.Code, t.Name })
+                        .ToList()
                 })
                 .ToListAsync();
+
+            var categories = raw.Select(category => new CategoryDto
+            {
+                Id = category.Id,
+                Name = category.Name,
+                ImageUrl = category.ImageUrl,
+                DisplayOrder = category.DisplayOrder,
+                IsPantryStaple = category.IsPantryStaple,
+                Translations = category.Translations
+                    .GroupBy(t => t.Code, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First().Name, StringComparer.OrdinalIgnoreCase)
+            }).ToList();
 
             return ServiceResult<IEnumerable<CategoryDto>>.Success(categories);
         }
@@ -125,7 +147,12 @@ namespace Granary.Api.Services.Catalog
                 ? category.ImageUrl
                 : null;
 
-            if (!string.Equals(category.Name, name, StringComparison.Ordinal) && category.Translations.Count > 0)
+            var baseNameChanged = !string.Equals(category.Name, name, StringComparison.Ordinal);
+            if (dto.Translations is { Count: > 0 })
+            {
+                await ApplyCategoryTranslationsAsync(category, dto.Translations, removeUnmanaged: baseNameChanged, ct);
+            }
+            else if (baseNameChanged && category.Translations.Count > 0)
             {
                 _context.CategoryTranslations.RemoveRange(category.Translations);
             }
@@ -141,14 +168,93 @@ namespace Granary.Api.Services.Catalog
                 await _fileStorageService.DeleteFileAsync(oldImageToDelete, ct);
             }
 
+            var savedTranslations = await _context.CategoryTranslations
+                .AsNoTracking()
+                .Where(t => t.CategoryId == category.Id)
+                .Select(t => new { Code = t.Language.Code, t.Name })
+                .ToListAsync(ct);
+
             return ServiceResult<CategoryDto>.Success(new CategoryDto
             {
                 Id = category.Id,
                 Name = category.Name,
                 ImageUrl = category.ImageUrl,
                 DisplayOrder = category.DisplayOrder,
-                IsPantryStaple = category.IsPantryStaple
+                IsPantryStaple = category.IsPantryStaple,
+                Translations = savedTranslations
+                    .GroupBy(t => t.Code, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => g.First().Name, StringComparer.OrdinalIgnoreCase)
             });
+        }
+
+        private async Task ApplyCategoryTranslationsAsync(
+            Category category,
+            Dictionary<string, string?> submittedTranslations,
+            bool removeUnmanaged,
+            CancellationToken ct)
+        {
+            var activeLanguages = await _localizationService.GetActiveLanguagesAsync(ct);
+            var nonDefaultByCode = activeLanguages
+                .Where(l => !l.IsDefault)
+                .ToDictionary(l => l.Code.Trim(), l => l.Id, StringComparer.OrdinalIgnoreCase);
+
+            var normalizedByLangId = new Dictionary<Guid, string?>();
+            foreach (var (langCode, rawValue) in submittedTranslations)
+            {
+                if (nonDefaultByCode.TryGetValue(langCode.Trim(), out var langId))
+                {
+                    normalizedByLangId[langId] = rawValue;
+                }
+            }
+
+            var existingByLangId = category.Translations.ToDictionary(t => t.LanguageId);
+
+            if (removeUnmanaged)
+            {
+                foreach (var (langId, existing) in existingByLangId.ToList())
+                {
+                    if (!normalizedByLangId.ContainsKey(langId))
+                    {
+                        _context.CategoryTranslations.Remove(existing);
+                        category.Translations.Remove(existing);
+                        existingByLangId.Remove(langId);
+                    }
+                }
+            }
+
+            foreach (var (langId, rawValue) in normalizedByLangId)
+            {
+                var trimmed = rawValue?.Trim();
+                if (string.IsNullOrWhiteSpace(trimmed))
+                {
+                    if (existingByLangId.TryGetValue(langId, out var existing))
+                    {
+                        _context.CategoryTranslations.Remove(existing);
+                        category.Translations.Remove(existing);
+                        existingByLangId.Remove(langId);
+                    }
+                    continue;
+                }
+
+                var truncated = trimmed.Length > 100 ? trimmed[..100] : trimmed;
+                if (existingByLangId.TryGetValue(langId, out var toUpdate))
+                {
+                    toUpdate.Name = truncated;
+                }
+                else
+                {
+                    var added = new CategoryTranslation
+                    {
+                        Id = Guid.NewGuid(),
+                        CategoryId = category.Id,
+                        LanguageId = langId,
+                        Name = truncated
+                    };
+                    _context.CategoryTranslations.Add(added);
+                    category.Translations.Add(added);
+                    existingByLangId[langId] = added;
+                }
+            }
         }
     }
 }

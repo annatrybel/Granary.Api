@@ -7,7 +7,7 @@ namespace Granary.Api.Services.Recipes
     public interface IRecipeService
     {
         Task<ServiceResult<IEnumerable<DietDto>>> GetDietsAsync(string lang = "pl", CancellationToken ct = default);
-        Task<ServiceResult<PagedResult<RecipeMatchDto>>> GetFilteredRecipesAsync(Guid userId, RecipeFilterQueryDto filter, CancellationToken ct = default);
+        Task<ServiceResult<PagedResult<RecipeMatchDto>>> GetFilteredRecipesAsync(Guid userId, RecipeFilterQueryDto filter, string lang = "pl", CancellationToken ct = default);
         Task<ServiceResult<RecipeDetailDto>> GetByIdAsync(Guid userId, Guid recipeId, string lang = "pl", CancellationToken ct = default);
         Task<ServiceResult<bool>> ToggleFavoriteAsync(Guid userId, Guid recipeId, CancellationToken ct = default);
         Task<ServiceResult<VoteResultDto>> VoteRecipeAsync(Guid userId, Guid recipeId, bool isLike, CancellationToken ct = default);

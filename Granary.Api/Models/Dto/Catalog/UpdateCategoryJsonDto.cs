@@ -7,6 +7,7 @@ namespace Granary.Api.Models.Dto.Catalog
         string Name,
         int DisplayOrder,
         string? ImageUrl,
-        bool IsPantryStaple = false
+        bool IsPantryStaple = false,
+        Dictionary<string, string?>? Translations = null
     );
 }

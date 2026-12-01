@@ -25,5 +25,14 @@ namespace Granary.Api.Models.Dto.Recipes
 
         public List<string> Steps { get; set; } = new();
         public List<AdminRecipeIngredientDto> Ingredients { get; set; } = new();
+        public Dictionary<string, AdminRecipeTranslationDto>? Translations { get; set; }
+    }
+
+    public class AdminRecipeTranslationDto
+    {
+        [MaxLength(200)]
+        public string Title { get; set; } = string.Empty;
+
+        public List<string> Steps { get; set; } = new();
     }
 }

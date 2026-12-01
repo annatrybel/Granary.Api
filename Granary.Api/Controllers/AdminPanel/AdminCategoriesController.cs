@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Granary.Api.Models.Dto.Catalog;
 using Granary.Api.Services.Catalog;
 using Microsoft.AspNetCore.Authorization;
@@ -73,11 +74,28 @@ namespace Granary.Api.Controllers.AdminPanel
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
         public async Task<IActionResult> UpdateForm(Guid id, [FromForm] UpdateCategoryDto dto)
         {
+            Dictionary<string, string?>? translations = null;
+            if (!string.IsNullOrWhiteSpace(dto.TranslationsJson))
+            {
+                try
+                {
+                    translations = JsonSerializer.Deserialize<Dictionary<string, string?>>(dto.TranslationsJson);
+                }
+                catch (JsonException)
+                {
+                    return HandleServiceResult(
+                        Services.Results.ServiceResult<CategoryDto>.Validation(
+                            "Category.InvalidTranslations",
+                            "Nieprawidłowy format JSON dla tłumaczeń kategorii."));
+                }
+            }
+
             var jsonDto = new UpdateCategoryJsonDto(
                 dto.Name ?? string.Empty,
                 dto.DisplayOrder,
                 dto.ImageUrl,
-                dto.IsPantryStaple);
+                dto.IsPantryStaple,
+                translations);
 
             await using var imageFile = ToUploadedFile(dto.ImageFile);
             return HandleServiceResult(await _categoryService.UpdateAsync(id, jsonDto, imageFile, HttpContext.RequestAborted));

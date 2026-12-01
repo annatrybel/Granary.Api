@@ -27,7 +27,6 @@ namespace Granary.Api.Controllers.User
         /// <remarks>
         /// Jeśli użytkownik nie posiada jeszcze żadnej listy, metoda automatycznie utworzy dla niego 'Główną listę' (IsMain = true).
         /// </remarks>
-        /// <param name="lang">Kod języka (np. "pl", "en"), w którym ma zostać zwrócona przetłumaczona nazwa listy domyślnej.</param>
         /// <param name="ct">Token anulowania żądania.</param>
         /// <returns>Lista podsumowań list zakupów.</returns>
         /// <response code="200">Zwrócono listę podsumowań.</response>
@@ -35,9 +34,9 @@ namespace Granary.Api.Controllers.User
         [HttpGet]
         [ProducesResponseType(typeof(IEnumerable<ShoppingListSummaryDto>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-        public async Task<IActionResult> GetMyLists([FromQuery] string lang = "pl", CancellationToken ct = default)
+        public async Task<IActionResult> GetMyLists(CancellationToken ct = default)
         {
-            var result = await _shoppingService.GetUserListsAsync(CurrentActor.UserId, lang, ct);
+            var result = await _shoppingService.GetUserListsAsync(CurrentActor.UserId, RequestLangCode, ct);
             return HandleServiceResult(result);
         }
 
@@ -45,7 +44,6 @@ namespace Granary.Api.Controllers.User
         /// Pobiera szczegóły konkretnej listy zakupów wraz ze wszystkimi jej pozycjami.
         /// </summary>
         /// <param name="listId">Identyfikator GUID listy zakupów.</param>
-        /// <param name="lang">Kod języka (np. "pl", "en") do przetłumaczenia nazw produktów i jednostek.</param>
         /// <param name="ct">Token anulowania żądania.</param>
         /// <returns>Szczegółowe dane listy z tablicą produktów.</returns>
         /// <response code="200">Pomyślnie pobrano szczegóły listy.</response>
@@ -55,9 +53,9 @@ namespace Granary.Api.Controllers.User
         [ProducesResponseType(typeof(ShoppingListDetailDto), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-        public async Task<IActionResult> GetListDetails(Guid listId, [FromQuery] string lang = "pl", CancellationToken ct = default)
+        public async Task<IActionResult> GetListDetails(Guid listId, CancellationToken ct = default)
         {
-            var result = await _shoppingService.GetListDetailsAsync(CurrentActor.UserId, listId, lang, ct);
+            var result = await _shoppingService.GetListDetailsAsync(CurrentActor.UserId, listId, RequestLangCode, ct);
             return HandleServiceResult(result);
         }
 
@@ -113,7 +111,6 @@ namespace Granary.Api.Controllers.User
         /// </remarks>
         /// <param name="listId">Identyfikator listy zakupów.</param>
         /// <param name="dto">Dane pozycji (ilość, jednostka, ID produktu lub nazwa własna).</param>
-        /// <param name="lang">Kod języka (np. "pl", "en").</param>
         /// <param name="ct">Token anulowania żądania.</param>
         /// <returns>Dodana pozycja na liście.</returns>
         /// <response code="201">Pozycja została pomyślnie dodana.</response>
@@ -125,9 +122,9 @@ namespace Granary.Api.Controllers.User
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-        public async Task<IActionResult> AddItem(Guid listId, [FromBody] AddShoppingItemDto dto, [FromQuery] string lang = "pl", CancellationToken ct = default)
+        public async Task<IActionResult> AddItem(Guid listId, [FromBody] AddShoppingItemDto dto, CancellationToken ct = default)
         {
-            var result = await _shoppingService.AddItemAsync(CurrentActor.UserId, listId, dto, lang, ct);
+            var result = await _shoppingService.AddItemAsync(CurrentActor.UserId, listId, dto, RequestLangCode, ct);
             return HandleServiceResult(result, customStatusCode: StatusCodes.Status201Created);
         }
 

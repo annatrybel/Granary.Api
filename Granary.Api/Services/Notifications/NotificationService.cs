@@ -44,10 +44,22 @@ public sealed class NotificationService : INotificationService
     public async Task<ServiceResult<List<NotificationDto>>> GetUserNotificationsAsync(
         Guid userId,
         bool onlyUnread,
+        string? lang = null,
         CancellationToken ct = default)
     {
         await SyncDueAlertsCoreAsync(userId, ct);
 
+        var requestedLang = lang;
+        if (string.IsNullOrWhiteSpace(requestedLang))
+        {
+            requestedLang = await _dbContext.Users
+                .AsNoTracking()
+                .Where(u => u.Id == userId)
+                .Select(u => u.Language)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        var targetLangId = (await _localizationService.ResolveLanguageAsync(requestedLang, ct)).Id;
         var today = DateOnly.FromDateTime(_timeProvider.GetUtcNow().UtcDateTime);
         var query = _dbContext.Notifications
             .AsNoTracking()
@@ -64,7 +76,12 @@ public sealed class NotificationService : INotificationService
             {
                 Id = n.Id,
                 PantryItemId = n.PantryItemId,
-                ProductName = n.ProductName,
+                ProductName = n.PantryItem != null
+                    ? n.PantryItem.Product.Translations
+                        .Where(t => t.LanguageId == targetLangId)
+                        .Select(t => t.Name)
+                        .FirstOrDefault() ?? n.PantryItem.Product.Name
+                    : n.ProductName,
                 DaysRemaining = n.PantryItem != null && n.PantryItem.Status == PantryItemStatus.Active
                     ? n.PantryItem.ExpirationDate.DayNumber - today.DayNumber
                     : n.DaysRemaining,
@@ -446,28 +463,13 @@ public sealed class NotificationService : INotificationService
 
     private static string BuildLocalizedPushPayload(string langCode, string productName, int daysRemaining)
     {
-        var isEnglish = string.Equals(langCode, "en", StringComparison.OrdinalIgnoreCase);
-
-        string title;
-        string body;
-        if (isEnglish)
-        {
-            title = "Granary: Product expiring soon!";
-            body = daysRemaining <= 0
-                ? $"{productName} expires today!"
-                : daysRemaining == 1
-                    ? $"{productName} expires tomorrow!"
-                    : $"{productName} expires in {daysRemaining} days";
-        }
-        else
-        {
-            title = "Granary: Ważność produktu!";
-            body = daysRemaining <= 0
-                ? $"{productName} traci ważność dzisiaj!"
-                : daysRemaining == 1
-                    ? $"{productName} traci ważność jutro!"
-                    : $"{productName} traci ważność za {daysRemaining} dni";
-        }
+        var res = BackendResources.ForLanguage(langCode);
+        var title = res.ExpiryPushTitle;
+        var body = daysRemaining <= 0
+            ? string.Format(System.Globalization.CultureInfo.InvariantCulture, res.ExpiryPushTodayFormat, productName)
+            : daysRemaining == 1
+                ? string.Format(System.Globalization.CultureInfo.InvariantCulture, res.ExpiryPushTomorrowFormat, productName)
+                : string.Format(System.Globalization.CultureInfo.InvariantCulture, res.ExpiryPushInDaysFormat, productName, daysRemaining);
 
         return JsonSerializer.Serialize(new PushNotificationEnvelope(
             new PushNotificationContent(

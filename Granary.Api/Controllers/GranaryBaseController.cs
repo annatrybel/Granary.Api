@@ -1,6 +1,7 @@
 ﻿using Granary.Api.Extensions;
 using Granary.Api.Services.Auth;
 using Granary.Api.Services.Errors;
+using Granary.Api.Services.Localization;
 using Granary.Api.Services.Results;
 using Granary.Api.Services.Storage;
 using Microsoft.AspNetCore.Mvc;
@@ -12,6 +13,11 @@ namespace Granary.Api.Controllers
         protected GranaryBaseController() : base() { }
 
         protected ActorContext CurrentActor => new(User.GetUserId(), User.IsInRole("Administrator"));
+
+        protected ResolvedLanguage RequestLanguage =>
+            HttpContext.RequestServices.GetRequiredService<IRequestLanguageAccessor>().Current;
+
+        protected string RequestLangCode => RequestLanguage.Code;
 
         protected static UploadedFile? ToUploadedFile(IFormFile? file)
             => file is null

@@ -37,16 +37,13 @@ namespace Granary.Api.Controllers.User
         /// Umożliwia filtrowanie według miejsca przechowywania (Lodówka, Zamrażarka, Spiżarnia).
         /// </remarks>
         /// <param name="location">Opcjonalny filtr lokalizacji (np. Fridge, Freezer, Pantry).</param>
-        /// <param name="lang">Język tłumaczenia nazw produktów (domyślnie "pl").</param>
         /// <returns>Lista pozycji w magazynie użytkownika.</returns>
         [HttpGet]
         [ProducesResponseType(typeof(IEnumerable<PantryItemDto>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-        public async Task<IActionResult> GetMyItems(
-            [FromQuery] StorageLocation? location,
-            [FromQuery] string lang = "pl")
+        public async Task<IActionResult> GetMyItems([FromQuery] StorageLocation? location)
         {
-            var result = await _pantryService.GetUserItemsAsync(CurrentActor.UserId, lang, location, HttpContext.RequestAborted);
+            var result = await _pantryService.GetUserItemsAsync(CurrentActor.UserId, RequestLangCode, location, HttpContext.RequestAborted);
             return HandleServiceResult(result);
         }
 
@@ -75,7 +72,6 @@ namespace Granary.Api.Controllers.User
         /// jego ilość zostanie zsumowana zamiast tworzenia nowej pozycji.
         /// </remarks>
         /// <param name="dto">Dane dodawanego produktu (ilość, data ważności, lokalizacja, ew. zdjęcie).</param>
-        /// <param name="lang">Język odpowiedzi (domyślnie "pl").</param>
         /// <returns>Utworzony lub zaktualizowany element spiżarni.</returns>
         [HttpPost]
         [ProducesResponseType(typeof(PantryItemDto), StatusCodes.Status200OK)]
@@ -83,11 +79,9 @@ namespace Granary.Api.Controllers.User
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status500InternalServerError)]
-        public async Task<IActionResult> AddToPantry(
-            [FromBody] CreateOrUpdatePantryItemDto dto,
-            [FromQuery] string lang = "pl")
+        public async Task<IActionResult> AddToPantry([FromBody] CreateOrUpdatePantryItemDto dto)
         {
-            var result = await _pantryService.AddItemAsync(CurrentActor.UserId, dto, lang, HttpContext.RequestAborted);
+            var result = await _pantryService.AddItemAsync(CurrentActor.UserId, dto, RequestLangCode, HttpContext.RequestAborted);
             return HandleServiceResult(result);
         }
 
@@ -100,19 +94,15 @@ namespace Granary.Api.Controllers.User
         /// </remarks>
         /// <param name="id">Identyfikator pozycji w spiżarni (PantryItemId).</param>
         /// <param name="dto">Zaktualizowane dane produktu.</param>
-        /// <param name="lang">Język odpowiedzi (domyślnie "pl").</param>
         /// <returns>Zaktualizowany element spiżarni.</returns>
         [HttpPut("{id:guid}")]
         [ProducesResponseType(typeof(PantryItemDto), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
-        public async Task<IActionResult> UpdateItem(
-            Guid id,
-            [FromBody] CreateOrUpdatePantryItemDto dto,
-            [FromQuery] string lang = "pl")
+        public async Task<IActionResult> UpdateItem(Guid id, [FromBody] CreateOrUpdatePantryItemDto dto)
         {
-            var result = await _pantryService.UpdateItemAsync(CurrentActor.UserId, id, dto, lang, HttpContext.RequestAborted);
+            var result = await _pantryService.UpdateItemAsync(CurrentActor.UserId, id, dto, RequestLangCode, HttpContext.RequestAborted);
             return HandleServiceResult(result);
         }
 

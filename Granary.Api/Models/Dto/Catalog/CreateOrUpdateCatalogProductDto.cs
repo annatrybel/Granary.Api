@@ -18,5 +18,7 @@ namespace Granary.Api.Models.Dto.Catalog
 
         [Required(ErrorMessage = "Kategoria produktu jest wymagana.")]
         public Guid CategoryId { get; set; }
+
+        public Dictionary<string, string?>? Translations { get; set; }
     }
 }

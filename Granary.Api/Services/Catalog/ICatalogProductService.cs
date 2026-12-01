@@ -17,7 +17,6 @@ namespace Granary.Api.Services.Catalog
 
         Task<ServiceResult<AdminCatalogProductsPageDto>> SearchForAdminAsync(
             AdminCatalogProductsQueryDto query,
-            string lang = "pl",
             CancellationToken ct = default);
 
         Task<ServiceResult<CatalogProductDto>> GetByIdAsync(

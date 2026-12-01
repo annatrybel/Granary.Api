@@ -198,7 +198,10 @@ namespace Granary.Api.Services.Recipes
                             Quantity = i.Quantity,
                             Unit = i.Unit,
                             IsOptional = i.IsOptional
-                        }).ToList()
+                        }).ToList(),
+                    Translations = r.Translations
+                        .Select(t => new { Code = t.Language.Code, t.Title, t.Instructions })
+                        .ToList()
                 })
                 .FirstOrDefaultAsync(ct);
 
@@ -215,7 +218,21 @@ namespace Granary.Api.Services.Recipes
                 Calories = recipe.Calories,
                 DietIds = recipe.DietIds,
                 Steps = RecipeDomainHelpers.SplitSteps(recipe.Instructions),
-                Ingredients = recipe.Ingredients
+                Ingredients = recipe.Ingredients,
+                Translations = recipe.Translations
+                    .GroupBy(t => t.Code, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(
+                        g => g.Key,
+                        g =>
+                        {
+                            var first = g.First();
+                            return new AdminRecipeTranslationDto
+                            {
+                                Title = first.Title,
+                                Steps = RecipeDomainHelpers.SplitSteps(first.Instructions)
+                            };
+                        },
+                        StringComparer.OrdinalIgnoreCase)
             });
         }
 
@@ -244,6 +261,12 @@ namespace Granary.Api.Services.Recipes
             recipe.Ingredients = BuildIngredients(recipe.Id, dto).ToList();
 
             _context.Recipes.Add(recipe);
+
+            if (dto.Translations is { Count: > 0 })
+            {
+                await ApplyRecipeTranslationsAsync(recipe, dto.Translations, removeUnmanaged: false, ct);
+            }
+
             await _context.SaveChangesAsync(ct);
 
             return await GetForEditAsync(recipe.Id, ct);
@@ -270,7 +293,12 @@ namespace Granary.Api.Services.Recipes
             }
 
             var newInstructions = RecipeDomainHelpers.FormatInstructions(dto.Steps, string.Empty);
-            if (recipe.Title != dto.Title.Trim() || recipe.Instructions != newInstructions)
+            var baseContentChanged = recipe.Title != dto.Title.Trim() || recipe.Instructions != newInstructions;
+            if (dto.Translations is { Count: > 0 })
+            {
+                await ApplyRecipeTranslationsAsync(recipe, dto.Translations, removeUnmanaged: baseContentChanged, ct);
+            }
+            else if (baseContentChanged)
             {
                 _context.RecipeTranslations.RemoveRange(recipe.Translations);
             }
@@ -291,6 +319,80 @@ namespace Granary.Api.Services.Recipes
             await _context.SaveChangesAsync(ct);
 
             return await GetForEditAsync(recipe.Id, ct);
+        }
+
+        private async Task ApplyRecipeTranslationsAsync(
+            Recipe recipe,
+            Dictionary<string, AdminRecipeTranslationDto> submittedTranslations,
+            bool removeUnmanaged,
+            CancellationToken ct)
+        {
+            var activeLanguages = await _localizationService.GetActiveLanguagesAsync(ct);
+            var nonDefaultByCode = activeLanguages
+                .Where(l => !l.IsDefault)
+                .ToDictionary(l => l.Code.Trim(), l => l.Id, StringComparer.OrdinalIgnoreCase);
+
+            var normalizedByLangId = new Dictionary<Guid, AdminRecipeTranslationDto?>();
+            foreach (var (langCode, payload) in submittedTranslations)
+            {
+                if (nonDefaultByCode.TryGetValue(langCode.Trim(), out var langId))
+                {
+                    normalizedByLangId[langId] = payload;
+                }
+            }
+
+            var existingByLangId = recipe.Translations.ToDictionary(t => t.LanguageId);
+
+            if (removeUnmanaged)
+            {
+                foreach (var (langId, existing) in existingByLangId.ToList())
+                {
+                    if (!normalizedByLangId.ContainsKey(langId))
+                    {
+                        _context.RecipeTranslations.Remove(existing);
+                        recipe.Translations.Remove(existing);
+                        existingByLangId.Remove(langId);
+                    }
+                }
+            }
+
+            foreach (var (langId, payload) in normalizedByLangId)
+            {
+                var trimmedTitle = payload?.Title?.Trim();
+                if (string.IsNullOrWhiteSpace(trimmedTitle))
+                {
+                    if (existingByLangId.TryGetValue(langId, out var existing))
+                    {
+                        _context.RecipeTranslations.Remove(existing);
+                        recipe.Translations.Remove(existing);
+                        existingByLangId.Remove(langId);
+                    }
+                    continue;
+                }
+
+                var truncatedTitle = trimmedTitle.Length > 200 ? trimmedTitle[..200] : trimmedTitle;
+                var formattedInstructions = RecipeDomainHelpers.FormatInstructions(payload?.Steps, string.Empty);
+
+                if (existingByLangId.TryGetValue(langId, out var toUpdate))
+                {
+                    toUpdate.Title = truncatedTitle;
+                    toUpdate.Instructions = formattedInstructions;
+                }
+                else
+                {
+                    var added = new RecipeTranslation
+                    {
+                        Id = Guid.NewGuid(),
+                        RecipeId = recipe.Id,
+                        LanguageId = langId,
+                        Title = truncatedTitle,
+                        Instructions = formattedInstructions
+                    };
+                    _context.RecipeTranslations.Add(added);
+                    recipe.Translations.Add(added);
+                    existingByLangId[langId] = added;
+                }
+            }
         }
 
         public async Task<ServiceResult<bool>> DeleteAsync(Guid recipeId, CancellationToken ct = default)

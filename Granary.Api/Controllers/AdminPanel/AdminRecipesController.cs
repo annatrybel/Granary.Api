@@ -41,7 +41,6 @@ namespace Granary.Api.Controllers.AdminPanel
         /// Pobiera paginowaną listę dań oficjalnych z możliwością filtrowania po diecie, frazie i alertach jakościowych.
         /// </summary>
         /// <param name="filter">Filtry zapytań (w tym parametr needsAttention zawężający listę do dań z hejtem).</param>
-        /// <param name="lang">Docelowy język tłumaczeń (domyślnie "pl").</param>
         /// <param name="ct">Token anulowania żądania.</param>
         /// <response code="200">Zwrócono stronę listy przepisów.</response>
         /// <response code="401">Brak uprawnień administratora.</response>
@@ -49,9 +48,9 @@ namespace Granary.Api.Controllers.AdminPanel
         [ProducesResponseType(typeof(PagedResult<AdminRecipeListItemDto>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
-        public async Task<IActionResult> GetRecipes([FromQuery] AdminRecipeFilterDto filter, [FromQuery] string lang = "pl", CancellationToken ct = default)
+        public async Task<IActionResult> GetRecipes([FromQuery] AdminRecipeFilterDto filter, CancellationToken ct = default)
         {
-            var result = await _adminRecipeService.GetRecipesAsync(filter, lang, ct);
+            var result = await _adminRecipeService.GetRecipesAsync(filter, RequestLangCode, ct);
             return HandleServiceResult(result);
         }
 
@@ -138,9 +137,9 @@ namespace Granary.Api.Controllers.AdminPanel
         [ProducesResponseType(typeof(IEnumerable<DietDto>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
-        public async Task<IActionResult> GetDiets([FromQuery] string lang = "pl", CancellationToken ct = default)
+        public async Task<IActionResult> GetDiets(CancellationToken ct = default)
         {
-            var result = await _adminRecipeService.GetDietsAsync(lang, ct);
+            var result = await _adminRecipeService.GetDietsAsync(RequestLangCode, ct);
             return HandleServiceResult(result);
         }
     }

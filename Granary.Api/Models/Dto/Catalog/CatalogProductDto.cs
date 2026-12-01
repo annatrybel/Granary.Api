@@ -10,6 +10,7 @@
         public Guid CategoryId { get; set; }
         public string CategoryName { get; set; } = string.Empty;
         public string? CategoryImageUrl { get; set; }
-        public Guid? CreatedByUserId { get; set; } 
+        public Guid? CreatedByUserId { get; set; }
+        public Dictionary<string, string>? Translations { get; set; }
     }
 }

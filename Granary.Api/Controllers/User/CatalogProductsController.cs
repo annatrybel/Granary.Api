@@ -39,7 +39,6 @@ namespace Granary.Api.Controllers.User
         /// <param name="query">Opcjonalna fraza wyszukiwania (nazwa produktu).</param>
         /// <param name="categoryId">Opcjonalny filtr identyfikatora kategorii.</param>
         /// <param name="excludePantry">Jeśli true, pomija produkty aktualnie znajdujące się w spiżarni użytkownika.</param>
-        /// <param name="lang">Kod języka tłumaczenia (domyślnie "pl").</param>
         /// <returns>Lista dopasowanych produktów katalogowych (maksymalnie 50 wyników).</returns>
         [HttpGet]
         [ProducesResponseType(typeof(IEnumerable<CatalogProductDto>), StatusCodes.Status200OK)]
@@ -47,10 +46,9 @@ namespace Granary.Api.Controllers.User
         public async Task<IActionResult> Search(
             [FromQuery] string? query,
             [FromQuery] Guid? categoryId,
-            [FromQuery] bool excludePantry = false,
-            [FromQuery] string lang = "pl")
+            [FromQuery] bool excludePantry = false)
         {
-            var result = await _catalogService.SearchAsync(query, categoryId, excludePantry, CurrentActor, lang, HttpContext.RequestAborted);
+            var result = await _catalogService.SearchAsync(query, categoryId, excludePantry, CurrentActor, RequestLangCode, HttpContext.RequestAborted);
             return HandleServiceResult(result);
         }
 
@@ -73,7 +71,7 @@ namespace Granary.Api.Controllers.User
         public async Task<IActionResult> RecognizeImage(IFormFile? image)
         {
             await using var uploadedFile = ToUploadedFile(image);
-            var result = await _visionService.RecognizeProductFromImageAsync(uploadedFile, HttpContext.RequestAborted);
+            var result = await _visionService.RecognizeProductFromImageAsync(uploadedFile, RequestLangCode, HttpContext.RequestAborted);
             return HandleServiceResult(result);
         }
 
@@ -83,14 +81,13 @@ namespace Granary.Api.Controllers.User
         /// <remarks>
         /// Zwraca kategorie posortowane według ustalonej kolejności wyświetlania (DisplayOrder).
         /// </remarks>
-        /// <param name="lang">Kod języka tłumaczenia (domyślnie "pl").</param>
         /// <returns>Lista dostępnych kategorii produktów.</returns>
         [HttpGet("categories")]
         [ProducesResponseType(typeof(IEnumerable<CategoryDto>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
-        public async Task<IActionResult> GetCategories([FromQuery] string lang = "pl")
+        public async Task<IActionResult> GetCategories()
         {
-            var result = await _catalogService.GetCategoriesAsync(lang, HttpContext.RequestAborted);
+            var result = await _catalogService.GetCategoriesAsync(RequestLangCode, HttpContext.RequestAborted);
             return HandleServiceResult(result);
         }
 
@@ -126,7 +123,7 @@ namespace Granary.Api.Controllers.User
                 return HandleServiceResult(resolved);
             }
 
-            return HandleServiceResult(await _catalogService.GetByIdAsync(resolved.Data.ProductId, CurrentActor, ct: HttpContext.RequestAborted));
+            return HandleServiceResult(await _catalogService.GetByIdAsync(resolved.Data.ProductId, CurrentActor, RequestLangCode, HttpContext.RequestAborted));
         }
     }
 }

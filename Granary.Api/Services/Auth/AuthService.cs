@@ -4,6 +4,7 @@ using Granary.Api.Models.Dto.Auth;
 using Granary.Api.Models.Settings;
 using Granary.Api.Services.Email;
 using Granary.Api.Services.Errors;
+using Granary.Api.Services.Localization;
 using Granary.Api.Services.Results;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -26,6 +27,7 @@ namespace Granary.Api.Services.Auth
         private readonly JwtSettings _jwtSettings;
         private readonly GranaryDbContext _context;
         private readonly IAuthIdentifierRateLimiter _identifierRateLimiter;
+        private readonly IRequestLanguageAccessor _requestLanguageAccessor;
         private readonly TimeProvider _timeProvider;
 
         public AuthService(
@@ -37,6 +39,7 @@ namespace Granary.Api.Services.Auth
             IOptions<JwtSettings> jwtOptions,
             GranaryDbContext context,
             IAuthIdentifierRateLimiter identifierRateLimiter,
+            IRequestLanguageAccessor requestLanguageAccessor,
             TimeProvider timeProvider)
         {
             _userManager = userManager;
@@ -47,6 +50,7 @@ namespace Granary.Api.Services.Auth
             _jwtSettings = jwtOptions.Value;
             _context = context;
             _identifierRateLimiter = identifierRateLimiter;
+            _requestLanguageAccessor = requestLanguageAccessor;
             _timeProvider = timeProvider;
         }
 
@@ -76,7 +80,11 @@ namespace Granary.Api.Services.Auth
                     var resendToken = await _userManager.GeneratePasswordResetTokenAsync(existingUser);
                     var resendUrl = _frontendUrlBuilder.BuildAccountSetupUrl(resendToken, existingUser.Email!, isAdmin: false);
               
-                    await _emailService.SendAccountActivationEmailAsync(existingUser.Email!, existingUser.UserName ?? "Użytkowniku", resendUrl);
+                    await _emailService.SendAccountActivationEmailAsync(
+                        existingUser.Email!,
+                        existingUser.UserName,
+                        resendUrl,
+                        existingUser.Language);
                 }
                 return ServiceResult.Success();
             }
@@ -90,11 +98,13 @@ namespace Granary.Api.Services.Auth
                 uniqueUsername = $"{baseUsername}{counter++}";
             }
 
+            var preferredLanguage = _requestLanguageAccessor.CurrentCode;
             var newUser = new ApplicationUser
             {
                 Email = cleanEmail,
                 UserName = uniqueUsername,
                 EmailConfirmed = false,
+                Language = string.IsNullOrWhiteSpace(preferredLanguage) ? BackendResources.DefaultLanguageCode : preferredLanguage,
                 SecurityStamp = Guid.NewGuid().ToString(),
                 CreatedAtUtc = _timeProvider.GetUtcNow().UtcDateTime
             };
@@ -111,7 +121,11 @@ namespace Granary.Api.Services.Auth
             var token = await _userManager.GeneratePasswordResetTokenAsync(newUser);
             var setupUrl = _frontendUrlBuilder.BuildAccountSetupUrl(token, newUser.Email!, isAdmin: false);
 
-            await _emailService.SendAccountActivationEmailAsync(newUser.Email!, newUser.UserName ?? "Użytkowniku", setupUrl);
+            await _emailService.SendAccountActivationEmailAsync(
+                newUser.Email!,
+                newUser.UserName,
+                setupUrl,
+                newUser.Language);
 
             _logger.LogInformation("Zarejestrowano użytkownika {Email}. Wysłano maila powitalnego.", cleanEmail);
             return ServiceResult.Success();
@@ -383,11 +397,19 @@ namespace Granary.Api.Services.Auth
 
             if (!user.EmailConfirmed)
             {
-                await _emailService.SendAccountActivationEmailAsync(user.Email!, user.UserName ?? "użytkowniku", callbackUrl);
+                await _emailService.SendAccountActivationEmailAsync(
+                    user.Email!,
+                    user.UserName,
+                    callbackUrl,
+                    user.Language);
             }
             else
             {
-                await _emailService.SendPasswordResetEmailAsync(user.Email!, user.UserName ?? "użytkowniku", callbackUrl);
+                await _emailService.SendPasswordResetEmailAsync(
+                    user.Email!,
+                    user.UserName,
+                    callbackUrl,
+                    user.Language);
             }
 
             return ServiceResult.Success();
@@ -537,11 +559,15 @@ namespace Granary.Api.Services.Auth
                 var user = await _userManager.FindByEmailAsync(email);
                 if (user == null)
                 {
+                    var preferredLanguage = _requestLanguageAccessor.CurrentCode;
                     user = new ApplicationUser
                     {
                         UserName = email,
                         Email = email,
                         EmailConfirmed = true,
+                        Language = string.IsNullOrWhiteSpace(preferredLanguage)
+                            ? BackendResources.DefaultLanguageCode
+                            : preferredLanguage,
                         CreatedAtUtc = _timeProvider.GetUtcNow().UtcDateTime
                     };
 

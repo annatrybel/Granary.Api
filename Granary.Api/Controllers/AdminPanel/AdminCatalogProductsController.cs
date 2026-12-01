@@ -28,9 +28,9 @@ namespace Granary.Api.Controllers.AdminPanel
         [ProducesResponseType(typeof(AdminCatalogProductsPageDto), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
-        public async Task<IActionResult> GetAll([FromQuery] AdminCatalogProductsQueryDto query, [FromQuery] string lang = "pl")
+        public async Task<IActionResult> GetAll([FromQuery] AdminCatalogProductsQueryDto query)
         {
-            var result = await _catalogService.SearchForAdminAsync(query, lang, HttpContext.RequestAborted);
+            var result = await _catalogService.SearchForAdminAsync(query, HttpContext.RequestAborted);
             return HandleServiceResult(result);
         }
 

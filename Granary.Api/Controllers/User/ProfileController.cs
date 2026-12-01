@@ -219,7 +219,7 @@ namespace Granary.Api.Controllers.User
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         public async Task<IActionResult> GetNotifications([FromQuery] bool onlyUnread = true, CancellationToken ct = default)
         {
-            var result = await _notificationService.GetUserNotificationsAsync(CurrentActor.UserId, onlyUnread, ct);
+            var result = await _notificationService.GetUserNotificationsAsync(CurrentActor.UserId, onlyUnread, RequestLangCode, ct);
             return HandleServiceResult(result);
         }
 
