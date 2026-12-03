@@ -245,7 +245,6 @@ public static class WebApplicationExtensions
         app.UseAuthorization();
         app.UseMiddleware<RequestLanguageMiddleware>();
         app.UseRateLimiter();
-        //app.UseStaticFiles();  //gdy uzywasz wwwroot
 
         app.MapHealthChecks("/healthz");
         app.MapControllers();

@@ -155,7 +155,7 @@ public static class ServiceCollectionExtensions
         })
         .AddGoogle(options =>
         {
-            options.CorrelationCookie.SameSite = SameSiteMode.None;
+            options.CorrelationCookie.SameSite = SameSiteMode.Lax;
             options.CorrelationCookie.SecurePolicy = CookieSecurePolicy.Always;
             options.CorrelationCookie.Path = "/";
             options.CorrelationCookie.HttpOnly = true;
