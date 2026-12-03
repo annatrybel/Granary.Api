@@ -12,4 +12,6 @@ public class EmailOptions
     public string Password { get; set; } = string.Empty;
     public string? AdminEmail { get; set; }
     public string? SupportEmail { get; set; }
+    public string? GoogleScriptWebhookUrl { get; set; }
+    public string? GoogleScriptSecret { get; set; }
 }

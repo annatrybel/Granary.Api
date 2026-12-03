@@ -373,7 +373,10 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IAccountCleanupService, AccountCleanupService>();
         services.AddScoped<IUserManagementService, UserManagementService>();
         services.AddScoped<IEmailService, EmailService>();
-        services.AddScoped<IEmailSender, EmailSender>();
+        services.AddHttpClient<IEmailSender, EmailSender>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(20);
+        });
         services.AddScoped<ICatalogProductService, CatalogProductService>();
         services.AddScoped<IShoppingListService, ShoppingListService>();
         services.AddScoped<IPantryItemService, PantryItemService>();
@@ -446,10 +449,18 @@ public static class ServiceCollectionExtensions
             });
 
         services.AddOptions<EmailOptions>()
-            .Configure<IConfiguration>((options, config) =>
-            {
-                config.GetSection(EmailOptions.SectionName).Bind(options);
-            });
+         .Configure<IConfiguration>((options, config) =>
+         {
+             config.GetSection(EmailOptions.SectionName).Bind(options);
+             options.GoogleScriptWebhookUrl = FirstNonWhiteSpace(
+                 config["EmailConfiguration:GoogleScriptWebhookUrl"],
+                 config["GOOGLE_SCRIPT_EMAIL_URL"],
+                 options.GoogleScriptWebhookUrl);
+             options.GoogleScriptSecret = FirstNonWhiteSpace(
+                 config["EmailConfiguration:GoogleScriptSecret"],
+                 config["GOOGLE_SCRIPT_EMAIL_SECRET"],
+                 options.GoogleScriptSecret);
+         });
 
         services.AddOptions<FileStorageSettings>()
             .Configure<IConfiguration>((options, config) =>
