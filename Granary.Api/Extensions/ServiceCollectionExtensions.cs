@@ -14,20 +14,18 @@ using Granary.Api.Services.Profile;
 using Granary.Api.Services.Recipes;
 using Granary.Api.Services.Shopping;
 using Granary.Api.Services.Storage;
+using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.UI.Services;
-using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
-using Microsoft.Extensions.Options;
 
 namespace Granary.Api.Extensions;
 
@@ -155,6 +153,8 @@ public static class ServiceCollectionExtensions
         })
         .AddGoogle(options =>
         {
+            options.ClaimActions.MapJsonKey("email_verified", "email_verified");
+            options.ClaimActions.MapJsonKey("urn:google:email_verified", "verified_email");
             options.CorrelationCookie.SameSite = SameSiteMode.Lax;
             options.CorrelationCookie.SecurePolicy = CookieSecurePolicy.Always;
             options.CorrelationCookie.Path = "/";
