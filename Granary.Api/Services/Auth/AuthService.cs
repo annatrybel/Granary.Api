@@ -89,14 +89,7 @@ namespace Granary.Api.Services.Auth
                 return ServiceResult.Success();
             }
 
-            var baseUsername = cleanEmail.Split('@')[0];
-
-            var uniqueUsername = baseUsername;
-            var counter = 1;
-            while (await _userManager.FindByNameAsync(uniqueUsername) != null)
-            {
-                uniqueUsername = $"{baseUsername}{counter++}";
-            }
+            var uniqueUsername = await GenerateUniqueUsernameAsync(cleanEmail);
 
             var preferredLanguage = _requestLanguageAccessor.CurrentCode;
             var newUser = new ApplicationUser
@@ -556,18 +549,21 @@ namespace Granary.Api.Services.Auth
                         "Adres e-mail u zewnętrznego dostawcy nie jest zweryfikowany.");
                 }
 
-                var user = await _userManager.FindByEmailAsync(email);
+                var cleanEmail = email.Trim().ToLowerInvariant();
+                var user = await _userManager.FindByEmailAsync(cleanEmail);
                 if (user == null)
                 {
+                    var uniqueUsername = await GenerateUniqueUsernameAsync(cleanEmail);
                     var preferredLanguage = _requestLanguageAccessor.CurrentCode;
                     user = new ApplicationUser
                     {
-                        UserName = email,
-                        Email = email,
+                        UserName = uniqueUsername,
+                        Email = cleanEmail,
                         EmailConfirmed = true,
                         Language = string.IsNullOrWhiteSpace(preferredLanguage)
                             ? BackendResources.DefaultLanguageCode
                             : preferredLanguage,
+                        SecurityStamp = Guid.NewGuid().ToString(),
                         CreatedAtUtc = _timeProvider.GetUtcNow().UtcDateTime
                     };
 
@@ -607,6 +603,24 @@ namespace Granary.Api.Services.Auth
                 var refreshToken = await CreateAndSaveRefreshTokenAsync(user.Id, TimeSpan.FromDays(14));
                 return ServiceResult<LoginResponse>.Success(new LoginResponse(token, refreshToken));
             }
+        }
+
+        private async Task<string> GenerateUniqueUsernameAsync(string email)
+        {
+            var baseUsername = email.Split('@')[0];
+            if (string.IsNullOrWhiteSpace(baseUsername))
+            {
+                baseUsername = "user";
+            }
+
+            var uniqueUsername = baseUsername;
+            var counter = 1;
+            while (await _userManager.FindByNameAsync(uniqueUsername) != null)
+            {
+                uniqueUsername = $"{baseUsername}{counter++}";
+            }
+
+            return uniqueUsername;
         }
     }
 }
