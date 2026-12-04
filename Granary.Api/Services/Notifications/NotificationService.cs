@@ -42,13 +42,11 @@ public sealed class NotificationService : INotificationService
     }
 
     public async Task<ServiceResult<List<NotificationDto>>> GetUserNotificationsAsync(
-        Guid userId,
-        bool onlyUnread,
-        string? lang = null,
-        CancellationToken ct = default)
+         Guid userId,
+         bool onlyUnread,
+         string? lang = null,
+         CancellationToken ct = default)
     {
-        await SyncDueAlertsCoreAsync(userId, ct);
-
         var requestedLang = lang;
         if (string.IsNullOrWhiteSpace(requestedLang))
         {

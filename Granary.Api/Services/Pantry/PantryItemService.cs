@@ -210,7 +210,7 @@ namespace Granary.Api.Services.Pantry
             await _dbContext.SaveChangesAsync(ct);
             if (extendedSlotIds.Count > 0)
             {
-                await DismissUnreadNotificationsForItemsAsync(extendedSlotIds, ct);
+                await ResetNotificationsForExtendedItemsAsync(extendedSlotIds, ct);
             }
             return resultIds;
         }
@@ -292,7 +292,7 @@ namespace Granary.Api.Services.Pantry
 
                 if (dto.ExpirationDate > DateOnly.FromDateTime(nowUtc).AddDays(3))
                 {
-                    await DismissUnreadNotificationsForItemsAsync([item.Id], token);
+                    await ResetNotificationsForExtendedItemsAsync([item.Id], token);
                 }
 
                 return true;
@@ -552,6 +552,15 @@ namespace Granary.Api.Services.Pantry
                 : _dbContext.Notifications
                     .Where(n => !n.IsRead && n.PantryItemId.HasValue && pantryItemIds.Contains(n.PantryItemId.Value))
                     .ExecuteUpdateAsync(s => s.SetProperty(n => n.IsRead, true), ct);
+
+        private Task<int> ResetNotificationsForExtendedItemsAsync(IReadOnlyCollection<Guid> pantryItemIds, CancellationToken ct)
+            => pantryItemIds.Count == 0
+                ? Task.FromResult(0)
+                : _dbContext.Notifications
+                    .Where(n => n.PantryItemId.HasValue && pantryItemIds.Contains(n.PantryItemId.Value))
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(n => n.IsRead, true)
+                        .SetProperty(n => n.PantryItemId, (Guid?)null), ct);
 
         private static Expression<Func<PantryItem, PantryItemDto>> ProjectToDto(Guid userId, Guid targetLangId) =>
             pi => new PantryItemDto

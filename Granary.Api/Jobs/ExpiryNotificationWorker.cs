@@ -29,9 +29,6 @@ public class ExpiryNotificationWorker : BackgroundService
             return;
         }
 
-        // Catch-up pass on startup so missed 08:00 UTC ticks (e.g. sleeping container or restart) are processed immediately
-        await RunSinglePassAsync(stoppingToken);
-
         while (!stoppingToken.IsCancellationRequested)
         {
             var utcNow = _timeProvider.GetUtcNow();
@@ -56,7 +53,6 @@ public class ExpiryNotificationWorker : BackgroundService
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
         {
-            // Graceful shutdown
             return;
         }
         catch (Exception ex)
