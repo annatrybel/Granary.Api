@@ -159,4 +159,54 @@ public sealed class AuthSessionRevocationE2eTests(GranaryApiFactory factory) : I
             HttpStatusCode.BadRequest,
             "Auth.RefreshTokenReused");
     }
+
+    /// <summary>
+    /// Przepływ E2E wykrycia kradzieży / ponownego użycia Refresh Tokena (Reuse Detection): unieważnia nie tylko pozostałe Refresh Tokeny, ale natychmiast odcina również aktywny Access Token JWT na drugim urządzeniu (401).
+    /// </summary>
+    [Fact]
+    public async Task RefreshTokenReuseDetection_RevokesAllRefreshTokensAndInvalidatesActiveAccessTokens()
+    {
+        // Arrange
+        const string password = "StrongPassword123!";
+        var user = await Data.CreatePasswordUserAsync(password, role: "User");
+        using var anonClient = CreateAnonymousClient();
+
+        using var device1Login = await anonClient.PostAsJsonAsync("/api/authentication/login", new { identifier = user.Email, password });
+        Assert.Equal(HttpStatusCode.OK, device1Login.StatusCode);
+        using var d1Json = JsonDocument.Parse(await device1Login.Content.ReadAsStringAsync());
+        var d1RefreshOriginal = d1Json.RootElement.GetProperty("refreshToken").GetString()!;
+
+        using var device2Login = await anonClient.PostAsJsonAsync("/api/authentication/login", new { identifier = user.Email, password });
+        Assert.Equal(HttpStatusCode.OK, device2Login.StatusCode);
+        using var d2Json = JsonDocument.Parse(await device2Login.Content.ReadAsStringAsync());
+        var d2Access = d2Json.RootElement.GetProperty("token").GetString()!;
+        var d2Refresh = d2Json.RootElement.GetProperty("refreshToken").GetString()!;
+
+        // Rotate device 1 legitimately
+        using var rotateResp = await anonClient.PostAsJsonAsync("/api/authentication/refresh-token", new { refreshToken = d1RefreshOriginal });
+        Assert.Equal(HttpStatusCode.OK, rotateResp.StatusCode);
+
+        // Act — Replay revoked original token from device 1
+        using var replayResp = await anonClient.PostAsJsonAsync("/api/authentication/refresh-token", new { refreshToken = d1RefreshOriginal });
+
+        // Assert — Reuse detected, device 2 refresh token revoked, AND device 2 active JWT immediately rejected with 401
+        using var _ = await ProblemDetailsAssert.ReadAndAssertAsync(
+            replayResp,
+            HttpStatusCode.BadRequest,
+            "Auth.RefreshTokenReused");
+
+        using var d2RefreshAfterReplay = await anonClient.PostAsJsonAsync("/api/authentication/refresh-token", new { refreshToken = d2Refresh });
+        using var __ = await ProblemDetailsAssert.ReadAndAssertAsync(
+            d2RefreshAfterReplay,
+            HttpStatusCode.BadRequest,
+            "Auth.RefreshTokenReused");
+
+        using var d2Client = CreateAnonymousClient();
+        d2Client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", d2Access);
+        using var d2ProfileAfterReplay = await d2Client.GetAsync("/api/profile/me");
+        using var ___ = await ProblemDetailsAssert.ReadAndAssertAsync(
+            d2ProfileAfterReplay,
+            HttpStatusCode.Unauthorized,
+            "Auth.Unauthorized");
+    }
 }

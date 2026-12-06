@@ -101,6 +101,42 @@ public sealed class RefreshTokenTests(GranaryApiFactory factory) : IntegrationTe
     }
 
     /// <summary>
+    /// Wykrycie ponownego użycia unieważnionego Refresh Tokena (Reuse Detection) rotuje również SecurityStamp użytkownika, natychmiast unieważniając aktywne tokeny dostępowe JWT (401).
+    /// </summary>
+    [Fact]
+    public async Task RefreshToken_ReusedRevokedToken_RotatesSecurityStampAndInvalidatesActiveAccessToken()
+    {
+        // Arrange
+        var (activeClient, user) = await CreateUserClientAsync();
+        var originalStamp = await Persistence.QueryAsync(db =>
+            db.Users.Where(u => u.Id == user.Id).Select(u => u.SecurityStamp).SingleAsync());
+        var revokedToken = await Data.CreateRefreshTokenAsync(user.Id, isRevoked: true);
+        using var anonymousClient = CreateAnonymousClient();
+
+        // Act
+        using var response = await anonymousClient.PostAsJsonAsync("/api/authentication/refresh-token", new
+        {
+            refreshToken = revokedToken.RawToken
+        });
+
+        // Assert
+        using var _ = await ProblemDetailsAssert.ReadAndAssertAsync(
+            response,
+            HttpStatusCode.BadRequest,
+            "Auth.RefreshTokenReused");
+
+        var updatedStamp = await Persistence.QueryAsync(db =>
+            db.Users.Where(u => u.Id == user.Id).Select(u => u.SecurityStamp).SingleAsync());
+        Assert.NotEqual(originalStamp, updatedStamp);
+
+        using var profileResp = await activeClient.GetAsync("/api/profile/me");
+        using var __ = await ProblemDetailsAssert.ReadAndAssertAsync(
+            profileResp,
+            HttpStatusCode.Unauthorized,
+            "Auth.Unauthorized");
+    }
+
+    /// <summary>
     /// Pusty lub nieznany Refresh Token zwraca odpowiedni błąd walidacji 400.
     /// </summary>
     [Theory]

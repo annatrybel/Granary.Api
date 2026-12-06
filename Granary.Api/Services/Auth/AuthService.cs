@@ -1,4 +1,5 @@
-﻿using Granary.Api.Models;
+﻿using Granary.Api.Extensions;
+using Granary.Api.Models;
 using Granary.Api.Models.DatabaseModels;
 using Granary.Api.Models.Dto.Auth;
 using Granary.Api.Models.Settings;
@@ -201,60 +202,71 @@ namespace Granary.Api.Services.Auth
             }
 
             var tokenHash = ComputeRefreshTokenHash(dto.RefreshToken.Trim());
-            var existingToken = await _context.RefreshTokens
-                .Include(r => r.User)
-                .FirstOrDefaultAsync(r => r.Token == tokenHash);
 
-            if (existingToken == null)
+            return await _context.ExecuteInTransactionAsync(async ct =>
             {
-                return ServiceResult<LoginResponse>.Validation("Auth.InvalidRefreshToken", "Nieprawidłowy token odświeżający.");
-            }
+                var existingToken = await _context.RefreshTokens
+                    .FromSqlInterpolated($"SELECT * FROM \"RefreshTokens\" WHERE \"Token\" = {tokenHash} FOR UPDATE")
+                    .FirstOrDefaultAsync(ct);
 
-            var now = _timeProvider.GetUtcNow();
-            var utcNow = now.UtcDateTime;
-
-            if (existingToken.IsRevoked)
-            {
-                _logger.LogWarning("Wykryto próbę ponownego użycia unieważnionego Refresh Tokena! User ID: {UserId}. Unieważniam wszystkie sesje użytkownika.", existingToken.UserId);
-
-                var allUserTokens = await _context.RefreshTokens
-                    .Where(r => r.UserId == existingToken.UserId && !r.IsRevoked)
-                    .ToListAsync();
-
-                foreach (var t in allUserTokens)
+                if (existingToken == null)
                 {
-                    t.IsRevoked = true;
-                    t.RevokedDate = utcNow;
+                    return ServiceResult<LoginResponse>.Validation("Auth.InvalidRefreshToken", "Nieprawidłowy token odświeżający.");
                 }
-                await _context.SaveChangesAsync();
 
-                return ServiceResult<LoginResponse>.Validation("Auth.RefreshTokenReused", "Wykryto naruszenie bezpieczeństwa sesji. Zaloguj się ponownie.");
-            }
+                var user = await _userManager.FindByIdAsync(existingToken.UserId.ToString());
+                var now = _timeProvider.GetUtcNow();
+                var utcNow = now.UtcDateTime;
 
-            if (existingToken.ExpiryDate < utcNow)
-            {
+                if (existingToken.IsRevoked)
+                {
+                    _logger.LogWarning("Wykryto próbę ponownego użycia unieważnionego Refresh Tokena! User ID: {UserId}. Unieważniam wszystkie sesje użytkownika.", existingToken.UserId);
+
+                    if (user != null)
+                    {
+                        await RevokeAllUserSessionsAsync(user);
+                    }
+                    else
+                    {
+                        var allUserTokens = await _context.RefreshTokens
+                            .Where(r => r.UserId == existingToken.UserId && !r.IsRevoked)
+                            .ToListAsync(ct);
+
+                        foreach (var t in allUserTokens)
+                        {
+                            t.IsRevoked = true;
+                            t.RevokedDate = utcNow;
+                        }
+                        await _context.SaveChangesAsync(ct);
+                    }
+
+                    return ServiceResult<LoginResponse>.Validation("Auth.RefreshTokenReused", "Wykryto naruszenie bezpieczeństwa sesji. Zaloguj się ponownie.");
+                }
+
+                if (existingToken.ExpiryDate < utcNow)
+                {
+                    existingToken.IsRevoked = true;
+                    existingToken.RevokedDate = utcNow;
+                    await _context.SaveChangesAsync(ct);
+                    return ServiceResult<LoginResponse>.Validation("Auth.RefreshTokenExpired", "Sesja wygasła. Zaloguj się ponownie.");
+                }
+
+                if (user == null || (user.LockoutEnd.HasValue && user.LockoutEnd > now))
+                {
+                    return ServiceResult<LoginResponse>.Validation("Auth.AccountLocked", "Konto użytkownika jest zablokowane.");
+                }
+
                 existingToken.IsRevoked = true;
                 existingToken.RevokedDate = utcNow;
-                await _context.SaveChangesAsync();
-                return ServiceResult<LoginResponse>.Validation("Auth.RefreshTokenExpired", "Sesja wygasła. Zaloguj się ponownie.");
-            }
 
-            var user = existingToken.User;
-            if (user == null || (user.LockoutEnd.HasValue && user.LockoutEnd > now))
-            {
-                return ServiceResult<LoginResponse>.Validation("Auth.AccountLocked", "Konto użytkownika jest zablokowane.");
-            }
+                var isAdmin = await _userManager.IsInRoleAsync(user, "Administrator");
+                var refreshLifetime = isAdmin ? TimeSpan.FromHours(4) : TimeSpan.FromDays(14);
 
-            existingToken.IsRevoked = true;
-            existingToken.RevokedDate = utcNow;
+                var newAccessToken = await GenerateJwtTokenAsync(user, TimeSpan.FromMinutes(15));
+                var newRefreshToken = await CreateAndSaveRefreshTokenAsync(user.Id, refreshLifetime);
 
-            var isAdmin = await _userManager.IsInRoleAsync(user, "Administrator");
-            var refreshLifetime = isAdmin ? TimeSpan.FromHours(4) : TimeSpan.FromDays(14);
-
-            var newAccessToken = await GenerateJwtTokenAsync(user, TimeSpan.FromMinutes(15));
-            var newRefreshToken = await CreateAndSaveRefreshTokenAsync(user.Id, refreshLifetime);
-
-            return ServiceResult<LoginResponse>.Success(new LoginResponse(newAccessToken, newRefreshToken));
+                return ServiceResult<LoginResponse>.Success(new LoginResponse(newAccessToken, newRefreshToken));
+            });
         }
 
         public async Task<ServiceResult> RevokeTokenAsync(RevokeTokenRequestDto dto)
