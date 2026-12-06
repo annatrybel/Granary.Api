@@ -116,6 +116,10 @@ namespace Granary.Api.Services.Recipes
                 {
                     r.Id,
                     r.Title,
+                    LocalizedTitle = r.Translations
+                        .Where(t => t.LanguageId == targetLangId)
+                        .Select(t => t.Title)
+                        .FirstOrDefault() ?? r.Title,
                     r.ImageUrl,
                     r.PrepTimeMinutes,
                     r.Servings,
@@ -150,6 +154,7 @@ namespace Granary.Api.Services.Recipes
                 {
                     Id = r.Id,
                     Title = r.Title,
+                    LocalizedTitle = r.LocalizedTitle,
                     ImageUrl = r.ImageUrl,
                     PrepTimeMinutes = r.PrepTimeMinutes,
                     Servings = r.Servings,

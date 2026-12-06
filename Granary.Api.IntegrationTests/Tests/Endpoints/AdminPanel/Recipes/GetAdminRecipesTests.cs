@@ -53,6 +53,41 @@ public sealed class GetAdminRecipesTests(GranaryApiFactory factory) : Integratio
     }
 
     /// <summary>
+    /// Lista przepisów w panelu administratora z nagłówkiem Accept-Language: en zwraca przetłumaczony angielski tytuł przepisu.
+    /// </summary>
+    [Fact]
+    public async Task GetAdminRecipes_EnglishAcceptLanguage_ReturnsLocalizedRecipeTitle()
+    {
+        // Arrange
+        var (adminClient, _) = await CreateAdminClientAsync();
+        var enLangId = await Data.GetLanguageIdAsync("en");
+        var product = await Data.CreateProductAsync();
+        var tag = $"RECEN_{Guid.NewGuid():N}"[..10];
+        var recipe = await Data.CreateRecipeAsync(
+            title: $"{tag} Barszcz",
+            ingredients: [(product.Id, 1m, "pcs", false)]);
+        await Data.AddRecipeTranslationAsync(recipe.Id, enLangId, $"{tag} Beetroot Soup");
+
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"/api/admin/recipes?search={Uri.EscapeDataString(tag)}");
+        request.Headers.AcceptLanguage.ParseAdd("en");
+
+        // Act
+        using var response = await adminClient.SendAsync(request);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var items = JsonElement.Parse(await response.Content.ReadAsStringAsync())
+            .GetProperty("items")
+            .EnumerateArray()
+            .ToList();
+        var returned = Assert.Single(items, r => r.GetProperty("id").GetGuid() == recipe.Id);
+        Assert.Equal($"{tag} Beetroot Soup", returned.GetProperty("localizedTitle").GetString());
+        Assert.Equal($"{tag} Barszcz", returned.GetProperty("title").GetString());
+    }
+
+    /// <summary>
     /// Anonimowe pobranie listy przepisów panelu admina zwraca 401 Auth.Unauthorized.
     /// </summary>
     [Fact]

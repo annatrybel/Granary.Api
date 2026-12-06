@@ -4,6 +4,7 @@
     {
         public Guid Id { get; set; }
         public string Title { get; set; } = string.Empty;
+        public string? LocalizedTitle { get; set; }
         public string? ImageUrl { get; set; }
         public int PrepTimeMinutes { get; set; }
         public int Servings { get; set; }
