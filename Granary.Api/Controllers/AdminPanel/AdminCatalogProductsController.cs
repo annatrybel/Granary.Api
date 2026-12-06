@@ -75,7 +75,7 @@ namespace Granary.Api.Controllers.AdminPanel
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
-        public async Task<IActionResult> PromoteCustom(Guid id, [FromBody] CreateOrUpdateCatalogProductDto? dto = null)
+        public async Task<IActionResult> PromoteCustom(Guid id, [FromBody] PromoteCatalogProductDto? dto = null)
         {
             var result = await _catalogService.PromoteAsync(id, dto, HttpContext.RequestAborted);
             return HandleServiceResult(result);

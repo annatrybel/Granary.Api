@@ -334,7 +334,7 @@ namespace Granary.Api.Services.Catalog
 
         public async Task<ServiceResult<CatalogProductDto>> PromoteAsync(
             Guid id,
-            CreateOrUpdateCatalogProductDto? dto = null,
+            PromoteCatalogProductDto? dto = null,
             CancellationToken ct = default)
         {
             var product = await _dbContext.Products
@@ -358,8 +358,8 @@ namespace Granary.Api.Services.Catalog
                 return ServiceResult<CatalogProductDto>.Validation("Product.NameRequired", "Nazwa produktu jest wymagana.");
             }
 
-            var targetCategoryId = dto is { CategoryId: var cid } && cid != Guid.Empty
-                ? cid
+            var targetCategoryId = dto is { CategoryId: var cid } && cid.HasValue && cid.Value != Guid.Empty
+                ? cid.Value
                 : product.CategoryId;
 
             if (!await _dbContext.Categories.AnyAsync(c => c.Id == targetCategoryId, ct))
@@ -384,7 +384,8 @@ namespace Granary.Api.Services.Catalog
 
             if (dto?.ImageUrl is not null)
             {
-                var imageResult = await _fileStorageService.ProcessImageAsync(dto.ImageUrl, product.ImageUrl, "products", ct);
+                var requestedImageUrl = string.IsNullOrWhiteSpace(dto.ImageUrl) ? null : dto.ImageUrl;
+                var imageResult = await _fileStorageService.ProcessImageAsync(requestedImageUrl, product.ImageUrl, "products", ct);
                 if (imageResult.IsFailure)
                 {
                     return ServiceResult<CatalogProductDto>.Failure(imageResult.Error);
@@ -710,7 +711,7 @@ namespace Granary.Api.Services.Catalog
                     Name = entry.TrimmedName,
                     CategoryId = targetCategoryId,
                     ImageUrl = persistedImageUrl,
-                    Unit = !string.IsNullOrWhiteSpace(entry.Item.Unit) ? entry.Item.Unit.Trim() : "szt.",
+                    Unit = UnitNormalization.NormalizeCanonical(entry.Item.Unit),
                     DefaultShelfLifeDays = entry.Item.DefaultShelfLifeDays,
                     CreatedByUserId = ownerUserId,
                     CreatedAt = DateTime.UtcNow
@@ -788,7 +789,7 @@ namespace Granary.Api.Services.Catalog
 
             if (!string.IsNullOrWhiteSpace(command.Unit))
             {
-                product.Unit = command.Unit.Trim();
+                product.Unit = UnitNormalization.NormalizeCanonical(command.Unit);
             }
 
             if (command.ImageUrl != product.ImageUrl)

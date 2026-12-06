@@ -52,6 +52,35 @@ public sealed class PromoteCustomProductTests(GranaryApiFactory factory) : Integ
     }
 
     /// <summary>
+    /// Promocja bez przesłania opcjonalnych pól (pusty obiekt JSON) zachowuje oryginalną nazwę i jednostkę produktu.
+    /// </summary>
+    [Fact]
+    public async Task PromoteCustomProduct_EmptyPayload_PreservesExistingMetadataAndPromotes()
+    {
+        // Arrange
+        var (adminClient, _) = await CreateAdminClientAsync();
+        var (_, owner) = await CreateUserClientAsync();
+        var categoryId = await Data.GetCategoryIdAsync();
+        var originalName = $"KeepMeta_{Guid.NewGuid():N}"[..16];
+        var customProduct = await Data.CreateProductAsync(
+            categoryId,
+            name: originalName,
+            createdByUserId: owner.Id,
+            unit: "kg");
+
+        // Act
+        using var response = await adminClient.PostAsJsonAsync($"/api/admin/catalog-products/{customProduct.Id}/promote", new { });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var persisted = await Persistence.QueryAsync(db =>
+            db.Products.AsNoTracking().SingleAsync(p => p.Id == customProduct.Id));
+        Assert.Null(persisted.CreatedByUserId);
+        Assert.Equal(originalName, persisted.Name);
+        Assert.Equal("kg", persisted.Unit);
+    }
+
+    /// <summary>
     /// Zwykły użytkownik bez roli Administrator otrzymuje 403 Auth.Forbidden przy próbie promocji produktu.
     /// </summary>
     [Fact]

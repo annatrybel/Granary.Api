@@ -39,7 +39,7 @@ namespace Granary.Api.Services.Catalog
 
         Task<ServiceResult<CatalogProductDto>> PromoteAsync(
             Guid id,
-            CreateOrUpdateCatalogProductDto? dto = null,
+            PromoteCatalogProductDto? dto = null,
             CancellationToken ct = default);
 
         Task<ServiceResult<bool>> DeleteAsync(
