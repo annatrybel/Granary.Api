@@ -392,6 +392,55 @@ namespace Granary.Api.Services.Profile
             return ServiceResult<bool>.Success(true);
         }
 
+        public async Task<ServiceResult<bool>> SetPasswordAsync(
+            Guid userId,
+            SetPasswordDto dto,
+            CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(dto.NewPassword))
+            {
+                return ServiceResult<bool>.Validation("Profile.PasswordRequired", "Nowe hasło jest wymagane.");
+            }
+
+            var user = await _userManager.FindByIdAsync(userId.ToString());
+            if (user == null)
+            {
+                return ServiceResult<bool>.NotFound("User.NotFound", "Nie znaleziono użytkownika.");
+            }
+
+            if (await _userManager.HasPasswordAsync(user))
+            {
+                return ServiceResult<bool>.Failure(
+                    ServiceError.Conflict("Profile.PasswordAlreadySet", "Twoje konto ma już ustawione hasło."));
+            }
+
+            var passwordErrors = new List<string>();
+            foreach (var validator in _userManager.PasswordValidators)
+            {
+                var validation = await validator.ValidateAsync(_userManager, user, dto.NewPassword);
+                if (!validation.Succeeded)
+                {
+                    passwordErrors.AddRange(validation.Errors.Select(e => e.Description));
+                }
+            }
+
+            if (passwordErrors.Count > 0)
+            {
+                return ServiceResult<bool>.Validation("Profile.InvalidPassword", string.Join(" ", passwordErrors));
+            }
+
+            user.PasswordHash = _userManager.PasswordHasher.HashPassword(user, dto.NewPassword);
+            var updateResult = await _userManager.UpdateAsync(user);
+            if (!updateResult.Succeeded)
+            {
+                var details = string.Join(" ", updateResult.Errors.Select(e => e.Description));
+                return ServiceResult<bool>.Validation("Profile.InvalidPassword", details);
+            }
+
+            _logger.LogInformation("Użytkownik {UserId} ustawił hasło lokalne w profilu.", user.Id);
+            return ServiceResult<bool>.Success(true);
+        }
+
         private async Task<ServiceError?> ValidateAndApplyUsernameAsync(ApplicationUser user, string? username)
         {
             if (string.IsNullOrWhiteSpace(username) || username.Trim() == user.UserName)

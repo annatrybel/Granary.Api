@@ -151,6 +151,21 @@ namespace Granary.Api.Controllers.User
         }
 
         /// <summary>
+        /// Ustawia hasło lokalne dla zalogowanego użytkownika, który nie posiada jeszcze hasła (np. konto Google).
+        /// </summary>
+        [HttpPost("set-password")]
+        [ProducesResponseType(typeof(bool), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+        public async Task<IActionResult> SetPassword([FromBody] SetPasswordDto dto, CancellationToken ct)
+        {
+            var result = await _profileService.SetPasswordAsync(CurrentActor.UserId, dto, ct);
+            return HandleServiceResult(result);
+        }
+
+        /// <summary>
         /// Wysyła e-mail z zaproszeniem do wspólnej spiżarni.
         /// </summary>
         /// <remarks>

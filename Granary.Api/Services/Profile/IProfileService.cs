@@ -60,5 +60,10 @@ namespace Granary.Api.Services.Profile
         Task<ServiceResult<bool>> ConfirmEmailChangeAsync(
             ConfirmEmailChangeDto dto,
             CancellationToken ct = default);
+
+        Task<ServiceResult<bool>> SetPasswordAsync(
+            Guid userId,
+            SetPasswordDto dto,
+            CancellationToken ct = default);
     }
 }
