@@ -386,23 +386,29 @@ namespace Granary.Api.Services.Shopping
             {
                 Guid targetProductId;
                 int shelfLifeDays;
+                string? targetUnit;
 
                 if (item.ProductId is { } existingProductId)
                 {
                     targetProductId = existingProductId;
                     shelfLifeDays = item.Product?.DefaultShelfLifeDays ?? 7;
+                    targetUnit = item.Product?.Unit;
                 }
                 else
                 {
                     var resolved = resolvedByItemId[item.Id];
                     targetProductId = resolved.ProductId;
                     shelfLifeDays = resolved.DefaultShelfLifeDays;
+                    targetUnit = resolved.Unit;
                 }
+
+                var normalizedQuantity = PantryNormalization.NormalizeQuantity(item.Quantity);
+                var convertedQuantity = UnitNormalization.ConvertQuantity(normalizedQuantity, item.Unit, targetUnit);
 
                 var expiryDate = dto.DefaultExpirationDate ?? today.AddDays(shelfLifeDays);
                 additions.Add(new PantryStockAdditionItem(
                     targetProductId,
-                    PantryNormalization.NormalizeQuantity(item.Quantity),
+                    convertedQuantity,
                     dto.DestinationLocation,
                     expiryDate,
                     today));

@@ -98,6 +98,38 @@ public sealed class BulkTransferShoppingItemsTests(GranaryApiFactory factory) : 
     }
 
     /// <summary>
+    /// Przeniesienie pozycji katalogowej o zgodnej, lecz innej jednostce (1 kg dla produktu o jednostce bazowej g) przelicza ilość do jednostki produktu (1000 g).
+    /// </summary>
+    [Fact]
+    public async Task BulkTransferShoppingItems_CompatibleUnitKgToG_ConvertsQuantityToProductUnit()
+    {
+        // Arrange
+        var (client, user) = await CreateUserClientAsync();
+        var flour = await Data.CreateProductAsync(name: $"Mąka_{Guid.NewGuid():N}"[..14], unit: "g");
+        var list = await Data.CreateShoppingListAsync(user.Id, isMain: true);
+        var shoppingItem = await Data.CreateShoppingListItemAsync(
+            list.Id,
+            productId: flour.Id,
+            name: flour.Name,
+            quantity: 1m,
+            unit: "kg");
+
+        // Act
+        using var response = await client.PostAsJsonAsync($"/api/shopping-lists/{list.Id}/items/bulk-transfer", new
+        {
+            itemIds = new[] { shoppingItem.Id },
+            destinationLocation = "Pantry",
+            defaultExpirationDate = "2031-11-01"
+        });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var pantryItem = await Persistence.QueryAsync(db =>
+            db.PantryItems.AsNoTracking().SingleAsync(p => p.UserId == user.Id && p.ProductId == flour.Id));
+        Assert.Equal(1000m, pantryItem.Quantity);
+    }
+
+    /// <summary>
     /// Anonimowe masowe przeniesienie pozycji do spiżarni zwraca 401 Auth.Unauthorized.
     /// </summary>
     [Fact]

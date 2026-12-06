@@ -93,4 +93,52 @@ public sealed class ShoppingToPantryMergeE2eTests(GranaryApiFactory factory) : I
         Assert.True(afterDetail.GetProperty("isMain").GetBoolean());
         Assert.Empty(afterDetail.GetProperty("items").EnumerateArray());
     }
+
+    /// <summary>
+    /// Przepływ E2E transferu ze zmianą jednostki: 500 g w spiżarni + 1 kg przeniesione z listy zakupów scalają się do 1500 g w spiżarni.
+    /// </summary>
+    [Fact]
+    public async Task ShoppingToPantry_ItemInKgMergesIntoExistingPantryBatchInG_SumsConvertedQuantity()
+    {
+        // Arrange
+        var (client, user) = await CreateUserClientAsync();
+        var sugar = await Data.CreateProductAsync(name: $"Cukier_{Guid.NewGuid():N}"[..14], unit: "g", defaultShelfLifeDays: 365);
+        var existingBatch = await Data.CreatePantryItemAsync(
+            user.Id,
+            sugar.Id,
+            quantity: 500m,
+            location: StorageLocation.Pantry,
+            expirationDate: new DateOnly(2031, 12, 31));
+
+        var list = await Data.CreateShoppingListAsync(user.Id, isMain: true);
+        using var addResp = await client.PostAsJsonAsync($"/api/shopping-lists/{list.Id}/items", new
+        {
+            productId = sugar.Id,
+            quantity = 1m,
+            unit = "g"
+        });
+        Assert.Equal(HttpStatusCode.Created, addResp.StatusCode);
+        var itemId = JsonElement.Parse(await addResp.Content.ReadAsStringAsync()).GetProperty("id").GetGuid();
+
+        using var updateUnitResp = await client.PutAsJsonAsync($"/api/shopping-lists/{list.Id}/items/{itemId}", new
+        {
+            quantity = 1m,
+            unit = "kg"
+        });
+        Assert.Equal(HttpStatusCode.OK, updateUnitResp.StatusCode);
+
+        // Act
+        using var transferResp = await client.PostAsJsonAsync($"/api/shopping-lists/{list.Id}/items/bulk-transfer", new
+        {
+            itemIds = new[] { itemId },
+            destinationLocation = "Pantry",
+            defaultExpirationDate = "2031-12-31"
+        });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, transferResp.StatusCode);
+        var merged = await Persistence.QueryAsync(db =>
+            db.PantryItems.AsNoTracking().SingleAsync(p => p.Id == existingBatch.Id));
+        Assert.Equal(1500m, merged.Quantity);
+    }
 }
