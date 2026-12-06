@@ -111,6 +111,57 @@ public sealed class CreateUserTests(GranaryApiFactory factory) : IntegrationTest
     }
 
     /// <summary>
+    /// Próba utworzenia konta z zajętą nazwą użytkownika zwraca dedykowany błąd 409 Auth.UsernameTaken zamiast ogólnego UserMgmt.CreateFailed.
+    /// </summary>
+    [Fact]
+    public async Task CreateUser_DuplicateUsername_Returns409UsernameTaken()
+    {
+        // Arrange
+        var (adminClient, _) = await CreateAdminClientAsync();
+        var (_, existingUser) = await CreateUserClientAsync();
+        var userRoleId = await Data.GetRoleIdAsync("User");
+
+        // Act
+        using var response = await adminClient.PostAsJsonAsync("/api/adminPanel/users/create-user", new
+        {
+            email = $"unique-{Guid.NewGuid():N}@granary.test",
+            userName = existingUser.UserName,
+            roleId = userRoleId.ToString()
+        });
+
+        // Assert
+        using var _ = await ProblemDetailsAssert.ReadAndAssertAsync(
+            response,
+            HttpStatusCode.Conflict,
+            "Auth.UsernameTaken");
+    }
+
+    /// <summary>
+    /// Próba utworzenia konta z niedozwolonymi znakami w nazwie użytkownika (np. spacja, polskie znaki) zwraca 400 Auth.InvalidUsername zamiast ogólnego UserMgmt.CreateFailed.
+    /// </summary>
+    [Fact]
+    public async Task CreateUser_InvalidUsernameCharacters_Returns400InvalidUsername()
+    {
+        // Arrange
+        var (adminClient, _) = await CreateAdminClientAsync();
+        var userRoleId = await Data.GetRoleIdAsync("User");
+
+        // Act
+        using var response = await adminClient.PostAsJsonAsync("/api/adminPanel/users/create-user", new
+        {
+            email = $"invalid-name-{Guid.NewGuid():N}@granary.test",
+            userName = "Jan Kowalski Ł",
+            roleId = userRoleId.ToString()
+        });
+
+        // Assert
+        using var _ = await ProblemDetailsAssert.ReadAndAssertAsync(
+            response,
+            HttpStatusCode.BadRequest,
+            "Auth.InvalidUsername");
+    }
+
+    /// <summary>
     /// Użytkownik bez roli Administrator nie może wywołać tworzenia konta i otrzymuje 403 Auth.Forbidden.
     /// </summary>
     [Fact]

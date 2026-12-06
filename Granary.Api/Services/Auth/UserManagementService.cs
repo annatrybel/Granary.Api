@@ -210,8 +210,8 @@ namespace Granary.Api.Services.Auth
                 var createResult = await _userManager.CreateAsync(newUser);
                 if (!createResult.Succeeded)
                 {
-                    var errors = string.Join(", ", createResult.Errors.Select(e => e.Description));
-                    return ServiceResult<UserDto>.Failure(UserManagementErrors.CreateFailed(errors));
+                    return ServiceResult<UserDto>.Failure(
+                        MapIdentityFailure(createResult, UserManagementErrors.CreateFailed));
                 }
 
                 var roleResult = await _userManager.AddToRoleAsync(newUser, role.Name);
@@ -293,8 +293,8 @@ namespace Granary.Api.Services.Auth
                 var updateResult = await _userManager.UpdateAsync(user);
                 if (!updateResult.Succeeded)
                 {
-                    var errors = string.Join(", ", updateResult.Errors.Select(e => e.Description));
-                    return ServiceResult.Failure(UserManagementErrors.UpdateFailed(errors));
+                    return ServiceResult.Failure(
+                        MapIdentityFailure(updateResult, UserManagementErrors.UpdateFailed));
                 }
 
                 var currentRoles = await _userManager.GetRolesAsync(user);
@@ -316,6 +316,32 @@ namespace Granary.Api.Services.Auth
                 _logger.LogError(ex, "Błąd aktualizacji użytkownika {UserId}", model.UserId);
                 return ServiceResult.Failure(CommonErrors.UpdateFailed(ObjectName, model.UserId));
             }
+        }
+
+        private static ServiceError MapIdentityFailure(
+            IdentityResult result,
+            Func<string, ServiceError> fallbackFactory)
+        {
+            foreach (var error in result.Errors)
+            {
+                if (string.Equals(error.Code, "DuplicateUserName", StringComparison.OrdinalIgnoreCase))
+                {
+                    return AuthErrors.UsernameTaken();
+                }
+
+                if (string.Equals(error.Code, "InvalidUserName", StringComparison.OrdinalIgnoreCase))
+                {
+                    return AuthErrors.InvalidUsername(error.Description);
+                }
+
+                if (string.Equals(error.Code, "DuplicateEmail", StringComparison.OrdinalIgnoreCase))
+                {
+                    return AuthErrors.UserAlreadyExists();
+                }
+            }
+
+            var details = string.Join(", ", result.Errors.Select(e => e.Description));
+            return fallbackFactory(details);
         }
 
         private Task RevokeActiveSessionsAndStampAsync(ApplicationUser user)

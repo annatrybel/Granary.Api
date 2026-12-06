@@ -11,6 +11,9 @@
         public static ServiceError UsernameTaken() =>
             ServiceError.Conflict("Auth.UsernameTaken", "Ta nazwa użytkownika jest już zajęta.");
 
+        public static ServiceError InvalidUsername(string? details = null) =>
+            ServiceError.Validation("Auth.InvalidUsername", details ?? "Nazwa użytkownika zawiera niedozwolone znaki.");
+
         public static ServiceError UserCreationFailed(string? details = null) =>
             ServiceError.Validation("Auth.CreationFailed", details ?? "Nie udało się utworzyć konta użytkownika.");
 
