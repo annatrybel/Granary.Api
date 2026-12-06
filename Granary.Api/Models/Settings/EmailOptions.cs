@@ -14,4 +14,6 @@ public class EmailOptions
     public string? SupportEmail { get; set; }
     public string? GoogleScriptWebhookUrl { get; set; }
     public string? GoogleScriptSecret { get; set; }
+    public string BrandName { get; set; } = "Granary";
+    public string? LogoUrl { get; set; }
 }

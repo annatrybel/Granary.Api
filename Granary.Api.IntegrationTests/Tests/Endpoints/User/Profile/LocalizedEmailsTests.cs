@@ -27,14 +27,19 @@ public sealed class LocalizedEmailsTests(GranaryApiFactory factory) : Integratio
         Assert.Equal(HttpStatusCode.OK, plResp.StatusCode);
 
         var enMail = Assert.Single(Factory.EmailSender.SentEmails, m => m.To == enUser.Email);
-        Assert.Equal("Password reset – Smart Pantry", enMail.Subject);
+        Assert.Equal("Password reset – Granary", enMail.Subject);
         Assert.Contains("lang=\"en\"", enMail.HtmlBody, StringComparison.Ordinal);
         Assert.Contains("Reset my password", enMail.HtmlBody, StringComparison.Ordinal);
+        Assert.Contains("/icons/icon-192.png", enMail.HtmlBody, StringComparison.Ordinal);
+        Assert.Contains("Granary", enMail.HtmlBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("Smart Pantry", enMail.HtmlBody, StringComparison.OrdinalIgnoreCase);
 
         var plMail = Assert.Single(Factory.EmailSender.SentEmails, m => m.To == plUser.Email);
-        Assert.Equal("Reset hasła – Smart Pantry", plMail.Subject);
+        Assert.Equal("Reset hasła – Granary", plMail.Subject);
         Assert.Contains("lang=\"pl\"", plMail.HtmlBody, StringComparison.Ordinal);
         Assert.Contains("Zresetuj moje hasło", plMail.HtmlBody, StringComparison.Ordinal);
+        Assert.Contains("/icons/icon-192.png", plMail.HtmlBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("Smart Pantry", plMail.HtmlBody, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
@@ -58,8 +63,10 @@ public sealed class LocalizedEmailsTests(GranaryApiFactory factory) : Integratio
         // Assert
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var sent = Assert.Single(Factory.EmailSender.SentEmails, m => m.To == email);
-        Assert.Equal("Activate your account – Smart Pantry", sent.Subject);
+        Assert.Equal("Activate your account – Granary", sent.Subject);
         Assert.Contains("Set password and activate account", sent.HtmlBody, StringComparison.Ordinal);
+        Assert.Contains("/icons/icon-192.png", sent.HtmlBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("Smart Pantry", sent.HtmlBody, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>
