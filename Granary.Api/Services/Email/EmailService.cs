@@ -128,7 +128,7 @@ namespace Granary.Api.Services.Email
                                                                        {safeMessageHtml}
                                                                    </div>
                                                                    <hr style='border: none; border-top: 1px solid #E1E3D5; margin: 20px 0;'>
-                                                                   <p style='color: #536500; font-weight: bold;'>{ApplyBrandToText(res.EmailSignatureTeam)}</p>
+                                                                   <p style='color: #536500; font-weight: bold;'>{WebUtility.HtmlEncode(ApplyBrandToText(res.EmailSignatureTeam))}</p>
                                                                </div>
                                                            
                                            """;
