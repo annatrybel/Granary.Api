@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Granary.Api.Models.Dto;
 using Granary.Api.Models.Dto.Catalog;
 using Granary.Api.Services.Catalog;
 using Microsoft.AspNetCore.Authorization;
@@ -23,28 +24,71 @@ namespace Granary.Api.Controllers.AdminPanel
         }
 
         /// <summary>
-        /// Pobiera wszystkie kategorie posortowane według kolejności wyświetlania.
+        /// Pobiera stronicowaną listę kategorii z obsługą wyszukiwania i lokalizacji.
         /// </summary>
-        /// <returns>Lista kategorii wraz z adresami grafik.</returns>
         [HttpGet]
-        [ProducesResponseType(typeof(IEnumerable<CategoryDto>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(PagedResult<CategoryDto>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
-        public async Task<IActionResult> GetAll()
+        public async Task<IActionResult> GetAll([FromQuery] AdminCategoriesQueryDto query)
         {
-            return HandleServiceResult(await _categoryService.GetAllForAdminAsync());
+            return HandleServiceResult(
+                await _categoryService.GetAllForAdminAsync(query, RequestLangCode, HttpContext.RequestAborted));
+        }
+
+        /// <summary>
+        /// Tworzy nową kategorię produktów (JSON).
+        /// </summary>
+        [HttpPost]
+        [Consumes("application/json")]
+        [ProducesResponseType(typeof(CategoryDto), StatusCodes.Status201Created)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+        public async Task<IActionResult> CreateJson([FromBody] UpdateCategoryJsonDto dto)
+        {
+            var result = await _categoryService.CreateAsync(dto, null, HttpContext.RequestAborted);
+            return HandleServiceResult(result, StatusCodes.Status201Created);
+        }
+
+        /// <summary>
+        /// Tworzy nową kategorię produktów wraz z opcjonalnym plikiem obrazu (multipart/form-data).
+        /// </summary>
+        [HttpPost]
+        [Consumes("multipart/form-data")]
+        [ApiExplorerSettings(IgnoreApi = true)]
+        [ProducesResponseType(typeof(CategoryDto), StatusCodes.Status201Created)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
+        public async Task<IActionResult> CreateForm([FromForm] UpdateCategoryDto dto)
+        {
+            if (!TryDeserializeTranslations(dto.TranslationsJson, out var translations))
+            {
+                return HandleServiceResult(
+                    Services.Results.ServiceResult<CategoryDto>.Validation(
+                        "Category.InvalidTranslations",
+                        "Nieprawidłowy format JSON dla tłumaczeń kategorii."));
+            }
+
+            var jsonDto = new UpdateCategoryJsonDto(
+                dto.Name ?? string.Empty,
+                dto.DisplayOrder,
+                dto.ImageUrl,
+                dto.IsPantryStaple,
+                translations);
+
+            await using var imageFile = ToUploadedFile(dto.ImageFile);
+            var result = await _categoryService.CreateAsync(jsonDto, imageFile, HttpContext.RequestAborted);
+            return HandleServiceResult(result, StatusCodes.Status201Created);
         }
 
         /// <summary>
         /// Aktualizuje nazwę, kolejność i obraz kategorii.
         /// </summary>
-        /// <remarks>
-        /// Dla JSON pole ImageUrl przyjmuje bezpośredni adres obrazu. Ten sam adres obsługuje
-        /// również multipart/form-data z polami Name, DisplayOrder, ImageUrl i ImageFile.
-        /// </remarks>
-        /// <param name="id">Identyfikator kategorii.</param>
-        /// <param name="dto">Dane kategorii przesłane jako JSON.</param>
-        /// <returns>Zaktualizowana kategoria.</returns>
         [HttpPut("{id:guid}")]
         [Consumes("application/json")]
         [ProducesResponseType(typeof(CategoryDto), StatusCodes.Status200OK)]
@@ -52,6 +96,7 @@ namespace Granary.Api.Controllers.AdminPanel
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
         public async Task<IActionResult> UpdateJson(Guid id, [FromBody] UpdateCategoryJsonDto dto)
         {
             return HandleServiceResult(await _categoryService.UpdateAsync(id, dto, null, HttpContext.RequestAborted));
@@ -60,9 +105,6 @@ namespace Granary.Api.Controllers.AdminPanel
         /// <summary>
         /// Aktualizuje nazwę, kolejność i obraz kategorii przesłany jako plik.
         /// </summary>
-        /// <param name="id">Identyfikator kategorii.</param>
-        /// <param name="dto">Dane kategorii i opcjonalny plik obrazu.</param>
-        /// <returns>Zaktualizowana kategoria.</returns>
         [HttpPut("{id:guid}")]
         [Consumes("multipart/form-data")]
         [ApiExplorerSettings(IgnoreApi = true)]
@@ -71,23 +113,16 @@ namespace Granary.Api.Controllers.AdminPanel
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
         public async Task<IActionResult> UpdateForm(Guid id, [FromForm] UpdateCategoryDto dto)
         {
-            Dictionary<string, string?>? translations = null;
-            if (!string.IsNullOrWhiteSpace(dto.TranslationsJson))
+            if (!TryDeserializeTranslations(dto.TranslationsJson, out var translations))
             {
-                try
-                {
-                    translations = JsonSerializer.Deserialize<Dictionary<string, string?>>(dto.TranslationsJson);
-                }
-                catch (JsonException)
-                {
-                    return HandleServiceResult(
-                        Services.Results.ServiceResult<CategoryDto>.Validation(
-                            "Category.InvalidTranslations",
-                            "Nieprawidłowy format JSON dla tłumaczeń kategorii."));
-                }
+                return HandleServiceResult(
+                    Services.Results.ServiceResult<CategoryDto>.Validation(
+                        "Category.InvalidTranslations",
+                        "Nieprawidłowy format JSON dla tłumaczeń kategorii."));
             }
 
             var jsonDto = new UpdateCategoryJsonDto(
@@ -99,6 +134,41 @@ namespace Granary.Api.Controllers.AdminPanel
 
             await using var imageFile = ToUploadedFile(dto.ImageFile);
             return HandleServiceResult(await _categoryService.UpdateAsync(id, jsonDto, imageFile, HttpContext.RequestAborted));
+        }
+
+        /// <summary>
+        /// Usuwa nieużywaną kategorię produktów oraz jej powiązaną grafikę ze storage.
+        /// </summary>
+        [HttpDelete("{id:guid}")]
+        [ProducesResponseType(typeof(bool), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+        public async Task<IActionResult> Delete(Guid id)
+        {
+            return HandleServiceResult(await _categoryService.DeleteAsync(id, HttpContext.RequestAborted));
+        }
+
+        private static bool TryDeserializeTranslations(
+            string? translationsJson,
+            out Dictionary<string, string?>? translations)
+        {
+            translations = null;
+            if (string.IsNullOrWhiteSpace(translationsJson))
+            {
+                return true;
+            }
+
+            try
+            {
+                translations = JsonSerializer.Deserialize<Dictionary<string, string?>>(translationsJson);
+                return true;
+            }
+            catch (JsonException)
+            {
+                return false;
+            }
         }
     }
 }
