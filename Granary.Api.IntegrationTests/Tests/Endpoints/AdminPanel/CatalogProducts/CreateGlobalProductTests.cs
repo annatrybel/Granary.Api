@@ -42,6 +42,33 @@ public sealed class CreateGlobalProductTests(GranaryApiFactory factory) : Integr
     }
 
     /// <summary>
+    /// Przesłanie historycznej jednostki "szt." zostaje znormalizowane do kanonicznego kodu "pcs".
+    /// </summary>
+    [Fact]
+    public async Task CreateGlobalProduct_LegacyUnitSzt_NormalizesToCanonicalPcs()
+    {
+        // Arrange
+        var (adminClient, _) = await CreateAdminClientAsync();
+        var categoryId = await Data.GetCategoryIdAsync();
+        var name = $"UnitNorm_{Guid.NewGuid():N}"[..18];
+
+        // Act
+        using var response = await adminClient.PostAsJsonAsync("/api/admin/catalog-products", new
+        {
+            name,
+            categoryId,
+            defaultUnit = "szt.",
+            defaultShelfLifeDays = 7
+        });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var dto = JsonElement.Parse(await response.Content.ReadAsStringAsync());
+        TrackProduct(dto.GetProperty("id").GetGuid());
+        Assert.Equal("pcs", dto.GetProperty("defaultUnit").GetString());
+    }
+
+    /// <summary>
     /// Pusta nazwa produktu zostaje odrzucona walidacją modelu z kodem 400 Validation.Failed.
     /// </summary>
     [Fact]

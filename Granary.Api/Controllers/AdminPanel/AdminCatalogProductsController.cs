@@ -30,7 +30,7 @@ namespace Granary.Api.Controllers.AdminPanel
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
         public async Task<IActionResult> GetAll([FromQuery] AdminCatalogProductsQueryDto query)
         {
-            var result = await _catalogService.SearchForAdminAsync(query, HttpContext.RequestAborted);
+            var result = await _catalogService.SearchForAdminAsync(query, RequestLangCode, HttpContext.RequestAborted);
             return HandleServiceResult(result);
         }
 
@@ -50,17 +50,34 @@ namespace Granary.Api.Controllers.AdminPanel
         }
 
         /// <summary>
-        /// Edytuje dowolny produkt w katalogu systemowym.
+        /// Edytuje oficjalny produkt w katalogu systemowym (bezpośrednia edycja produktu customowego użytkownika zwraca 409).
         /// </summary>
         [HttpPut("{id:guid}")]
         [ProducesResponseType(typeof(CatalogProductDto), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
         public async Task<IActionResult> UpdateGlobal(Guid id, [FromBody] CreateOrUpdateCatalogProductDto dto)
         {
             var result = await _catalogService.UpdateAsync(id, dto, CurrentActor, HttpContext.RequestAborted);
+            return HandleServiceResult(result);
+        }
+
+        /// <summary>
+        /// Przekształca prywatny (customowy) produkt użytkownika w oficjalny produkt katalogowy.
+        /// </summary>
+        [HttpPost("{id:guid}/promote")]
+        [ProducesResponseType(typeof(CatalogProductDto), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+        public async Task<IActionResult> PromoteCustom(Guid id, [FromBody] CreateOrUpdateCatalogProductDto? dto = null)
+        {
+            var result = await _catalogService.PromoteAsync(id, dto, HttpContext.RequestAborted);
             return HandleServiceResult(result);
         }
 

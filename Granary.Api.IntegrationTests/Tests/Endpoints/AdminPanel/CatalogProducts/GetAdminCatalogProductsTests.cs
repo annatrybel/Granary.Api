@@ -40,6 +40,41 @@ public sealed class GetAdminCatalogProductsTests(GranaryApiFactory factory) : In
     }
 
     /// <summary>
+    /// Żądanie listy produktów w panelu administratora z nagłówkiem Accept-Language: en zwraca zlokalizowane angielskie nazwy produktu oraz kategorii.
+    /// </summary>
+    [Fact]
+    public async Task GetAdminCatalogProducts_EnglishAcceptLanguage_ReturnsLocalizedProductAndCategoryNames()
+    {
+        // Arrange
+        var (adminClient, _) = await CreateAdminClientAsync();
+        var enLangId = await Data.GetLanguageIdAsync("en");
+        var tag = $"LOC_{Guid.NewGuid():N}"[..10];
+        var category = await Data.CreateCategoryAsync(name: $"{tag} Nabiał");
+        await Data.AddCategoryTranslationAsync(category.Id, enLangId, $"{tag} Dairy");
+        var product = await Data.CreateProductAsync(category.Id, name: $"{tag} Twaróg");
+        await Data.AddProductTranslationAsync(product.Id, enLangId, $"{tag} Cottage Cheese");
+
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"/api/admin/catalog-products?search={Uri.EscapeDataString(tag)}");
+        request.Headers.AcceptLanguage.ParseAdd("en");
+
+        // Act
+        using var response = await adminClient.SendAsync(request);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var page = JsonElement.Parse(await response.Content.ReadAsStringAsync());
+        var returned = Assert.Single(
+            page.GetProperty("items").EnumerateArray(),
+            i => i.GetProperty("id").GetGuid() == product.Id);
+
+        Assert.Equal($"{tag} Cottage Cheese", returned.GetProperty("localizedName").GetString());
+        Assert.Equal($"{tag} Dairy", returned.GetProperty("localizedCategoryName").GetString());
+        Assert.Equal($"{tag} Twaróg", returned.GetProperty("name").GetString());
+    }
+
+    /// <summary>
     /// Anonimowe wywołanie katalogu administratora zwraca 401 Auth.Unauthorized.
     /// </summary>
     [Fact]

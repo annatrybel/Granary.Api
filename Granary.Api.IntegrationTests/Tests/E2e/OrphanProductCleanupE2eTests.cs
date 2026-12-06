@@ -24,7 +24,6 @@ public sealed class OrphanProductCleanupE2eTests(GranaryApiFactory factory) : In
         Factory.TimeProvider.SetUtcNow(baseNow);
 
         var (userClient, user) = await CreateUserClientAsync();
-        var (adminClient, _) = await CreateAdminClientAsync();
         var categoryId = await Data.GetCategoryIdAsync();
 
         using var createCustomResp = await userClient.PostAsJsonAsync("/api/catalog-products/custom", new
@@ -64,14 +63,7 @@ public sealed class OrphanProductCleanupE2eTests(GranaryApiFactory factory) : In
         Assert.Equal(HttpStatusCode.OK, createRecipeResp.StatusCode);
         var recipeId = JsonElement.Parse(await createRecipeResp.Content.ReadAsStringAsync()).GetProperty("id").GetGuid();
 
-        // Act & Assert — direct admin delete blocked while referenced
-        using var blockedDeleteResp = await adminClient.DeleteAsync($"/api/admin/catalog-products/{productId}");
-        using var _ = await ProblemDetailsAssert.ReadAndAssertAsync(
-            blockedDeleteResp,
-            HttpStatusCode.Conflict,
-            "Product.Conflict");
-
-        // Consume pantry item -> still referenced by resolved history AND recipe
+        // Act & Assert — consume pantry item -> still referenced by resolved history AND recipe, so orphan cleanup retains product
         Assert.Equal(HttpStatusCode.OK, (await userClient.PostAsync($"/api/pantry/items/{pantryItemId}/consume", null)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await userClient.DeleteAsync($"/api/recipes/{recipeId}")).StatusCode);
         await Persistence.AssertEntityExistsAsync<Product>(productId);

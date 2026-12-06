@@ -17,6 +17,7 @@ namespace Granary.Api.Services.Catalog
 
         Task<ServiceResult<AdminCatalogProductsPageDto>> SearchForAdminAsync(
             AdminCatalogProductsQueryDto query,
+            string lang = "pl",
             CancellationToken ct = default);
 
         Task<ServiceResult<CatalogProductDto>> GetByIdAsync(
@@ -34,6 +35,11 @@ namespace Granary.Api.Services.Catalog
             Guid id,
             CreateOrUpdateCatalogProductDto updateDto,
             ActorContext actor,
+            CancellationToken ct = default);
+
+        Task<ServiceResult<CatalogProductDto>> PromoteAsync(
+            Guid id,
+            CreateOrUpdateCatalogProductDto? dto = null,
             CancellationToken ct = default);
 
         Task<ServiceResult<bool>> DeleteAsync(

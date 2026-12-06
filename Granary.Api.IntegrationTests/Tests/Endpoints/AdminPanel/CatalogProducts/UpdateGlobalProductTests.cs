@@ -167,6 +167,40 @@ public sealed class UpdateGlobalProductTests(GranaryApiFactory factory) : Integr
     }
 
     /// <summary>
+    /// Administrator nie może bezpośrednio edytować prywatnego (customowego) produktu użytkownika — powinien użyć akcji przekształcenia w produkt oficjalny.
+    /// </summary>
+    [Fact]
+    public async Task UpdateGlobalProduct_CustomUserProduct_Returns409AndDoesNotModify()
+    {
+        // Arrange
+        var (adminClient, _) = await CreateAdminClientAsync();
+        var (_, owner) = await CreateUserClientAsync();
+        var categoryId = await Data.GetCategoryIdAsync();
+        var originalName = $"Domowy_{Guid.NewGuid():N}"[..16];
+        var customProduct = await Data.CreateProductAsync(categoryId, name: originalName, createdByUserId: owner.Id);
+
+        // Act
+        using var response = await adminClient.PutAsJsonAsync($"/api/admin/catalog-products/{customProduct.Id}", new
+        {
+            name = "Zmodyfikowany prywatny",
+            categoryId,
+            defaultUnit = "pcs",
+            defaultShelfLifeDays = 10
+        });
+
+        // Assert
+        using var _ = await ProblemDetailsAssert.ReadAndAssertAsync(
+            response,
+            HttpStatusCode.Conflict,
+            "Product.CustomCannotBeEditedDirectly");
+
+        var persisted = await Persistence.QueryAsync(db =>
+            db.Products.AsNoTracking().SingleAsync(p => p.Id == customProduct.Id));
+        Assert.Equal(originalName, persisted.Name);
+        Assert.Equal(owner.Id, persisted.CreatedByUserId);
+    }
+
+    /// <summary>
     /// Zwykły użytkownik bez uprawnień administratora otrzymuje 403 Auth.Forbidden.
     /// </summary>
     [Fact]

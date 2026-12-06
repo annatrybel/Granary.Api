@@ -89,11 +89,13 @@ namespace Granary.Api.Services.Catalog
 
         public async Task<ServiceResult<AdminCatalogProductsPageDto>> SearchForAdminAsync(
             AdminCatalogProductsQueryDto query,
+            string lang = "pl",
             CancellationToken ct = default)
         {
             const int maxPageSize = 100;
             var page = Math.Max(query.Page, 1);
             var pageSize = Math.Clamp(query.PageSize, 1, maxPageSize);
+            var targetLangId = (await _localizationService.ResolveLanguageAsync(lang, ct)).Id;
 
             var products = _dbContext.Products.AsNoTracking();
 
@@ -121,8 +123,12 @@ namespace Granary.Api.Services.Catalog
             var ordered = (query.SortBy?.Trim().ToLowerInvariant()) switch
             {
                 "shelflife" => descending ? products.OrderByDescending(p => p.DefaultShelfLifeDays) : products.OrderBy(p => p.DefaultShelfLifeDays),
-                "category" => descending ? products.OrderByDescending(p => p.Category.Name) : products.OrderBy(p => p.Category.Name),
-                _ => descending ? products.OrderByDescending(p => p.Name) : products.OrderBy(p => p.Name)
+                "category" => descending
+                    ? products.OrderByDescending(p => p.Category.Translations.Where(t => t.LanguageId == targetLangId).Select(t => t.Name).FirstOrDefault() ?? p.Category.Name)
+                    : products.OrderBy(p => p.Category.Translations.Where(t => t.LanguageId == targetLangId).Select(t => t.Name).FirstOrDefault() ?? p.Category.Name),
+                _ => descending
+                    ? products.OrderByDescending(p => p.Translations.Where(t => t.LanguageId == targetLangId).Select(t => t.Name).FirstOrDefault() ?? p.Name)
+                    : products.OrderBy(p => p.Translations.Where(t => t.LanguageId == targetLangId).Select(t => t.Name).FirstOrDefault() ?? p.Name)
             };
 
             var totalCount = await products.CountAsync(ct);
@@ -137,11 +143,19 @@ namespace Granary.Api.Services.Catalog
                 {
                     p.Id,
                     p.Name,
+                    LocalizedName = p.Translations
+                        .Where(t => t.LanguageId == targetLangId)
+                        .Select(t => t.Name)
+                        .FirstOrDefault() ?? p.Name,
                     p.ImageUrl,
                     p.Unit,
                     p.DefaultShelfLifeDays,
                     p.CategoryId,
                     CategoryName = p.Category.Name,
+                    LocalizedCategoryName = p.Category.Translations
+                        .Where(t => t.LanguageId == targetLangId)
+                        .Select(t => t.Name)
+                        .FirstOrDefault() ?? p.Category.Name,
                     CategoryImageUrl = p.Category.ImageUrl,
                     p.CreatedByUserId,
                     Translations = p.Translations
@@ -154,11 +168,13 @@ namespace Granary.Api.Services.Catalog
             {
                 Id = p.Id,
                 Name = p.Name,
+                LocalizedName = p.LocalizedName,
                 ImageUrl = p.ImageUrl,
                 DefaultUnit = p.Unit,
                 DefaultShelfLifeDays = p.DefaultShelfLifeDays ?? 7,
                 CategoryId = p.CategoryId,
                 CategoryName = p.CategoryName,
+                LocalizedCategoryName = p.LocalizedCategoryName,
                 CategoryImageUrl = p.CategoryImageUrl,
                 CreatedByUserId = p.CreatedByUserId,
                 Translations = p.Translations
@@ -230,7 +246,7 @@ namespace Granary.Api.Services.Catalog
                 CategoryId = createDto.CategoryId,
                 Name = createDto.Name.Trim(),
                 ImageUrl = imageResult.Data,
-                Unit = !string.IsNullOrWhiteSpace(createDto.DefaultUnit) ? createDto.DefaultUnit.Trim() : "szt.",
+                Unit = UnitNormalization.NormalizeCanonical(createDto.DefaultUnit),
                 DefaultShelfLifeDays = createDto.DefaultShelfLifeDays,
                 CreatedByUserId = actor.IsAdmin ? null : actor.UserId
             };
@@ -274,6 +290,14 @@ namespace Granary.Api.Services.Catalog
                 return ServiceResult<CatalogProductDto>.Failure(CommonErrors.Forbidden("Brak uprawnień do edycji tego produktu w katalogu."));
             }
 
+            if (actor.IsAdmin && product.CreatedByUserId != null)
+            {
+                return ServiceResult<CatalogProductDto>.Failure(
+                    ServiceError.Conflict(
+                        "Product.CustomCannotBeEditedDirectly",
+                        "Nie można bezpośrednio edytować prywatnego produktu użytkownika. Użyj akcji przekształcenia w produkt oficjalny."));
+            }
+
             if (!await _dbContext.Categories.AnyAsync(c => c.Id == updateDto.CategoryId, ct))
             {
                 return ServiceResult<CatalogProductDto>.NotFound("Category.NotFound", "Wskazana kategoria nie istnieje.");
@@ -299,13 +323,95 @@ namespace Granary.Api.Services.Catalog
 
             product.CategoryId = updateDto.CategoryId;
             product.ImageUrl = imageResult.Data;
-            product.Unit = !string.IsNullOrWhiteSpace(updateDto.DefaultUnit) ? updateDto.DefaultUnit.Trim() : "szt.";
+            product.Unit = UnitNormalization.NormalizeCanonical(updateDto.DefaultUnit);
             product.DefaultShelfLifeDays = updateDto.DefaultShelfLifeDays;
 
             await _dbContext.SaveChangesAsync(ct);
             return actor.IsAdmin
                 ? await GetAdminDtoByIdAsync(product.Id, ct)
                 : await GetByIdAsync(product.Id, actor, ct: ct);
+        }
+
+        public async Task<ServiceResult<CatalogProductDto>> PromoteAsync(
+            Guid id,
+            CreateOrUpdateCatalogProductDto? dto = null,
+            CancellationToken ct = default)
+        {
+            var product = await _dbContext.Products
+                .Include(p => p.Translations)
+                .FirstOrDefaultAsync(p => p.Id == id, ct);
+
+            if (product == null)
+            {
+                return ServiceResult<CatalogProductDto>.NotFound("Product.NotFound", $"Produkt o ID '{id}' nie został znaleziony.");
+            }
+
+            if (product.CreatedByUserId == null)
+            {
+                return ServiceResult<CatalogProductDto>.Failure(
+                    ServiceError.Conflict("Product.AlreadyOfficial", "Ten produkt jest już produktem oficjalnym."));
+            }
+
+            var targetName = !string.IsNullOrWhiteSpace(dto?.Name) ? dto.Name.Trim() : product.Name.Trim();
+            if (string.IsNullOrWhiteSpace(targetName))
+            {
+                return ServiceResult<CatalogProductDto>.Validation("Product.NameRequired", "Nazwa produktu jest wymagana.");
+            }
+
+            var targetCategoryId = dto is { CategoryId: var cid } && cid != Guid.Empty
+                ? cid
+                : product.CategoryId;
+
+            if (!await _dbContext.Categories.AnyAsync(c => c.Id == targetCategoryId, ct))
+            {
+                return ServiceResult<CatalogProductDto>.NotFound("Category.NotFound", "Wskazana kategoria nie istnieje.");
+            }
+
+            var normalizedTargetName = targetName.ToLowerInvariant();
+#pragma warning disable CA1304, CA1311, CA1862 // Translated to PostgreSQL LOWER() by EF Core
+            var officialNameConflict = await _dbContext.Products
+                .AsNoTracking()
+                .AnyAsync(
+                    p => p.CreatedByUserId == null && p.Id != product.Id && p.Name.Trim().ToLower() == normalizedTargetName,
+                    ct);
+#pragma warning restore CA1304, CA1311, CA1862
+
+            if (officialNameConflict)
+            {
+                return ServiceResult<CatalogProductDto>.Failure(
+                    ServiceError.Conflict("Product.NameConflict", "Oficjalny produkt o tej nazwie już istnieje w katalogu."));
+            }
+
+            if (dto?.ImageUrl is not null)
+            {
+                var imageResult = await _fileStorageService.ProcessImageAsync(dto.ImageUrl, product.ImageUrl, "products", ct);
+                if (imageResult.IsFailure)
+                {
+                    return ServiceResult<CatalogProductDto>.Failure(imageResult.Error);
+                }
+
+                product.ImageUrl = imageResult.Data;
+            }
+
+            var baseNameChanged = !string.Equals(product.Name, targetName, StringComparison.Ordinal);
+            if (dto?.Translations is { Count: > 0 })
+            {
+                product.Name = targetName;
+                await ApplyProductTranslationsAsync(product, dto.Translations, removeUnmanaged: baseNameChanged, ct);
+            }
+            else
+            {
+                ApplyProductRename(product, targetName);
+            }
+
+            product.CategoryId = targetCategoryId;
+            product.Unit = UnitNormalization.NormalizeCanonical(
+                !string.IsNullOrWhiteSpace(dto?.DefaultUnit) ? dto.DefaultUnit : product.Unit);
+            product.DefaultShelfLifeDays = dto?.DefaultShelfLifeDays ?? product.DefaultShelfLifeDays ?? 7;
+            product.CreatedByUserId = null;
+
+            await _dbContext.SaveChangesAsync(ct);
+            return await GetAdminDtoByIdAsync(product.Id, ct);
         }
 
         public async Task<ServiceResult<bool>> DeleteAsync(
@@ -324,6 +430,49 @@ namespace Granary.Api.Services.Catalog
                 return ServiceResult<bool>.Failure(CommonErrors.Forbidden("Brak uprawnień do usunięcia tego produktu z katalogu."));
             }
 
+            var imageUrl = product.ImageUrl;
+
+            if (actor.IsAdmin && product.CreatedByUserId != null)
+            {
+                await _dbContext.ExecuteInTransactionAsync(async token =>
+                {
+                    var pantryItemIds = await _dbContext.PantryItems
+                        .Where(pi => pi.ProductId == id)
+                        .Select(pi => pi.Id)
+                        .ToListAsync(token);
+
+                    if (pantryItemIds.Count > 0)
+                    {
+                        await _dbContext.Notifications
+                            .Where(n => n.PantryItemId != null && pantryItemIds.Contains(n.PantryItemId.Value))
+                            .ExecuteDeleteAsync(token);
+
+                        await _dbContext.PantryItems
+                            .Where(pi => pi.ProductId == id)
+                            .ExecuteDeleteAsync(token);
+                    }
+
+                    await _dbContext.ShoppingListItems
+                        .Where(sli => sli.ProductId == id)
+                        .ExecuteDeleteAsync(token);
+
+                    await _dbContext.RecipeIngredients
+                        .Where(ri => ri.ProductId == id)
+                        .ExecuteDeleteAsync(token);
+
+                    await _dbContext.ProductTranslations
+                        .Where(pt => pt.ProductId == id)
+                        .ExecuteDeleteAsync(token);
+
+                    await _dbContext.Products
+                        .Where(p => p.Id == id)
+                        .ExecuteDeleteAsync(token);
+                }, ct);
+
+                await _fileStorageService.DeleteFileAsync(imageUrl, ct);
+                return ServiceResult<bool>.Success(true);
+            }
+
             var isUnreferenced = await FilterUnreferencedProducts(_dbContext.Products.Where(p => p.Id == id))
                 .AnyAsync(ct);
 
@@ -332,7 +481,6 @@ namespace Granary.Api.Services.Catalog
                 return ServiceResult<bool>.Failure(CommonErrors.Conflict("Product", "Nie można usunąć produktu, ponieważ jest powiązany z przepisami, lodówką lub listą zakupów."));
             }
 
-            var imageUrl = product.ImageUrl;
             _dbContext.Products.Remove(product);
             await _dbContext.SaveChangesAsync(ct);
             await _fileStorageService.DeleteFileAsync(imageUrl, ct);
