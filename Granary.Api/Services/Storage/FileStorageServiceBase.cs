@@ -40,6 +40,41 @@ public abstract class FileStorageServiceBase : IFileStorageService
         return await UploadStreamCoreAsync(content, storagePath, effectiveContentType, fileName, ct);
     }
 
+    public async Task<ServiceResult<string>> SaveUploadedImageAsync(
+        UploadedFile? file,
+        string subfolder,
+        string fileNamePrefix,
+        ImageUploadErrorDescriptors errors,
+        CancellationToken ct = default)
+    {
+        var (validatedImage, imageError) = await RasterImageValidator.ReadAndValidateAsync(file, ct);
+        if (validatedImage is null)
+        {
+            return ServiceResult<string>.Failure(
+                RasterImageValidator.MapValidationError(
+                    imageError,
+                    empty: errors.Empty,
+                    tooLarge: errors.TooLarge,
+                    invalidType: errors.InvalidType));
+        }
+
+        await using var imageStream = new MemoryStream(validatedImage.Bytes);
+        var uploadedUrl = await SaveStreamAsync(
+            imageStream,
+            validatedImage.ContentType,
+            $"{fileNamePrefix}{validatedImage.Extension}",
+            subfolder,
+            ct);
+
+        if (string.IsNullOrWhiteSpace(uploadedUrl))
+        {
+            return ServiceResult<string>.Failure(
+                ServiceError.External("Storage.UploadFailed", errors.UploadFailedMessage));
+        }
+
+        return ServiceResult<string>.Success(uploadedUrl);
+    }
+
     public abstract Task DeleteFileAsync(
         string? storagePathOrUrl,
         CancellationToken ct = default);

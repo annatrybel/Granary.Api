@@ -227,6 +227,14 @@ public sealed class ProblemDetailsPipelineTests(GranaryApiFactory factory) : Int
             CancellationToken ct = default)
             => throw new InvalidOperationException("SECRET_DB_PASSWORD_LEAK");
 
+        public Task<ServiceResult<string>> SaveUploadedImageAsync(
+            UploadedFile? file,
+            string subfolder,
+            string fileNamePrefix,
+            ImageUploadErrorDescriptors errors,
+            CancellationToken ct = default)
+            => throw new InvalidOperationException("SECRET_DB_PASSWORD_LEAK");
+
         public Task<ServiceResult<string?>> ProcessImageAsync(
             string? newImageUrl,
             string? oldImageUrl = null,

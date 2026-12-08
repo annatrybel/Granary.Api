@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Granary.Api.Models;
 using Granary.Api.Models.DatabaseModels;
+using Granary.Api.Services.Catalog;
 using Microsoft.EntityFrameworkCore;
 
 using RecipeEntity = Granary.Api.Models.DatabaseModels.Recipe;
@@ -97,7 +98,7 @@ namespace Granary.Api.Seeders
                     foreach (var ingModel in rModel.Ingredients ?? [])
                     {
                         var trimmedIngName = (ingModel.ProductName ?? string.Empty).Trim();
-                        var resolvedUnit = string.IsNullOrWhiteSpace(ingModel.Unit) ? "szt." : ingModel.Unit;
+                        var resolvedUnit = UnitNormalization.NormalizeCanonical(ingModel.Unit);
 
                         var product = existingProducts.FirstOrDefault(p =>
                             string.Equals(p.Name.Trim(), trimmedIngName, StringComparison.OrdinalIgnoreCase));

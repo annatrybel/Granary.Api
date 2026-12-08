@@ -306,32 +306,20 @@ namespace Granary.Api.Services.Catalog
         {
             if (imageFile is not null)
             {
-                var (validatedImage, imageError) = await RasterImageValidator.ReadAndValidateAsync(imageFile, ct);
-                if (validatedImage is null)
-                {
-                    return ServiceResult<string?>.Failure(
-                        RasterImageValidator.MapValidationError(
-                            imageError,
-                            empty: ("Category.ImageEmpty", "Przesłany plik obrazu jest pusty."),
-                            tooLarge: ("Category.ImageTooLarge", "Obraz kategorii może mieć maksymalnie 5 MB."),
-                            invalidType: ("Category.InvalidImageType", "Dozwolone są wyłącznie obrazy JPEG, PNG lub WebP.")));
-                }
-
-                await using var imageStream = new MemoryStream(validatedImage.Bytes);
-                var uploadedUrl = await _fileStorageService.SaveStreamAsync(
-                    imageStream,
-                    validatedImage.ContentType,
-                    $"category{validatedImage.Extension}",
-                    "categories",
+                var uploadResult = await _fileStorageService.SaveUploadedImageAsync(
+                    imageFile,
+                    subfolder: "categories",
+                    fileNamePrefix: "category",
+                    new ImageUploadErrorDescriptors(
+                        Empty: ("Category.ImageEmpty", "Przesłany plik obrazu jest pusty."),
+                        TooLarge: ("Category.ImageTooLarge", "Obraz kategorii może mieć maksymalnie 5 MB."),
+                        InvalidType: ("Category.InvalidImageType", "Dozwolone są wyłącznie obrazy JPEG, PNG lub WebP."),
+                        UploadFailedMessage: "Nie udało się zapisać obrazu kategorii."),
                     ct);
 
-                if (string.IsNullOrWhiteSpace(uploadedUrl))
-                {
-                    return ServiceResult<string?>.Failure(
-                        ServiceError.External("Storage.UploadFailed", "Nie udało się zapisać obrazu kategorii."));
-                }
-
-                return ServiceResult<string?>.Success(uploadedUrl);
+                return uploadResult.IsSuccess
+                    ? ServiceResult<string?>.Success(uploadResult.Data)
+                    : ServiceResult<string?>.Failure(uploadResult.Error);
             }
 
             if (string.IsNullOrWhiteSpace(requestedImageUrl))
@@ -340,6 +328,11 @@ namespace Granary.Api.Services.Catalog
             }
 
             var trimmedImageUrl = requestedImageUrl.Trim();
+            if (trimmedImageUrl.StartsWith("data:image", StringComparison.OrdinalIgnoreCase))
+            {
+                return await _fileStorageService.ProcessImageAsync(trimmedImageUrl, oldImageUrl: null, subfolder: "categories", ct);
+            }
+
             var isPreservedExisting = existingImageUrl is not null
                 && string.Equals(trimmedImageUrl, existingImageUrl.Trim(), StringComparison.Ordinal);
             var isManagedOrLocal = _fileStorageService.IsManagedUrl(trimmedImageUrl)

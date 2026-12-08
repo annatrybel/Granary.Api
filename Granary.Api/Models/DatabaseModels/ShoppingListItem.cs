@@ -27,7 +27,7 @@ namespace Granary.Api.Models.DatabaseModels
         public decimal Quantity { get; set; } = 1;
 
         [MaxLength(20)]
-        public string? Unit { get; set; } = "szt.";
+        public string? Unit { get; set; } = "pcs";
 
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 

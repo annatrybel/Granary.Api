@@ -12,7 +12,5 @@ public interface ILocalizationService
 
     Task<ResolvedLanguage?> TryResolveActiveLanguageAsync(string? langCode, CancellationToken ct = default);
 
-    Task<string> GetMainShoppingListNameAsync(ResolvedLanguage language, CancellationToken ct = default);
-
     Task<ResolvedLanguage?> GetDefaultLanguageAsync(CancellationToken ct = default);
 }

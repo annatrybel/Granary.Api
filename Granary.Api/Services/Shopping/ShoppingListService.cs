@@ -40,9 +40,6 @@ namespace Granary.Api.Services.Shopping
             string lang = "pl",
             CancellationToken ct = default)
         {
-            var resolvedLang = await _localizationService.ResolveLanguageAsync(lang, ct);
-            var mainListName = await _localizationService.GetMainShoppingListNameAsync(resolvedLang, ct);
-
             var lists = await _dbContext.ShoppingLists
                 .AsNoTracking()
                 .Where(sl => sl.UserId == userId)
@@ -51,7 +48,7 @@ namespace Granary.Api.Services.Shopping
                 .Select(sl => new ShoppingListSummaryDto
                 {
                     Id = sl.Id,
-                    Name = sl.IsMain ? mainListName : sl.Name,
+                    Name = sl.Name,
                     IsMain = sl.IsMain,
                     TotalItemsCount = sl.Items.Count
                 })
@@ -76,7 +73,7 @@ namespace Granary.Api.Services.Shopping
                     new ShoppingListSummaryDto
                     {
                         Id = mainList.Id,
-                        Name = mainListName,
+                        Name = mainList.Name,
                         IsMain = true,
                         TotalItemsCount = 0
                     }
@@ -94,7 +91,6 @@ namespace Granary.Api.Services.Shopping
         {
             var resolvedLang = await _localizationService.ResolveLanguageAsync(lang, ct);
             var targetLangId = resolvedLang.Id;
-            var mainListName = await _localizationService.GetMainShoppingListNameAsync(resolvedLang, ct);
 
             var list = await _dbContext.ShoppingLists
                 .AsNoTracking()
@@ -135,7 +131,7 @@ namespace Granary.Api.Services.Shopping
             return ServiceResult<ShoppingListDetailDto>.Success(new ShoppingListDetailDto
             {
                 Id = list.Id,
-                Name = list.IsMain ? mainListName : list.Name,
+                Name = list.Name,
                 IsMain = list.IsMain,
                 TotalItemsCount = list.Items.Count,
                 Items = list.Items
@@ -246,7 +242,7 @@ namespace Granary.Api.Services.Shopping
                 ProductId = productId,
                 Name = itemName,
                 Quantity = PantryNormalization.NormalizeQuantity(dto.Quantity),
-                Unit = dto.Unit ?? "szt.",
+                Unit = UnitNormalization.NormalizeCanonical(dto.Unit),
                 CreatedAt = _timeProvider.GetUtcNow().UtcDateTime
             };
 
@@ -281,7 +277,7 @@ namespace Granary.Api.Services.Shopping
 
             if (!string.IsNullOrWhiteSpace(dto.Name)) item.Name = dto.Name.Trim();
             if (dto.Quantity.HasValue) item.Quantity = dto.Quantity.Value;
-            if (!string.IsNullOrWhiteSpace(dto.Unit)) item.Unit = dto.Unit.Trim();
+            if (!string.IsNullOrWhiteSpace(dto.Unit)) item.Unit = UnitNormalization.NormalizeCanonical(dto.Unit);
             if (dto.IsBought.HasValue) item.IsBought = dto.IsBought.Value;
 
             await _dbContext.SaveChangesAsync(ct);
@@ -499,7 +495,7 @@ namespace Granary.Api.Services.Shopping
                     ProductId = productId,
                     Name = name,
                     Quantity = PantryNormalization.NormalizeQuantity(dto.Quantity),
-                    Unit = !string.IsNullOrWhiteSpace(dto.Unit) ? dto.Unit : "szt.",
+                    Unit = UnitNormalization.NormalizeCanonical(dto.Unit),
                     CreatedAt = now
                 };
 

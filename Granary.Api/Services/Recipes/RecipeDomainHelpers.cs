@@ -4,6 +4,7 @@ using Granary.Api.Extensions;
 using Granary.Api.Models;
 using Granary.Api.Models.DatabaseModels;
 using Granary.Api.Models.Dto.Recipes;
+using Granary.Api.Services.Catalog;
 using Granary.Api.Services.Errors;
 using Granary.Api.Services.Localization;
 using Granary.Api.Services.Storage;
@@ -46,14 +47,14 @@ internal static partial class RecipeDomainHelpers
     {
         if (string.IsNullOrWhiteSpace(input))
         {
-            return (1m, "szt.");
+            return (1m, UnitNormalization.DefaultCanonicalUnit);
         }
 
         var match = QuantityAndUnitRegex().Match(input.Trim().Replace(',', '.'));
 
         return match.Success && decimal.TryParse(match.Groups[1].Value, NumberStyles.Any, CultureInfo.InvariantCulture, out var qty)
-            ? (qty, string.IsNullOrWhiteSpace(match.Groups[2].Value) ? "szt." : match.Groups[2].Value.Trim())
-            : (1m, "szt.");
+            ? (qty, UnitNormalization.NormalizeCanonical(match.Groups[2].Value))
+            : (1m, UnitNormalization.DefaultCanonicalUnit);
     }
 
     internal static async Task<ServiceError?> ValidateDietIdsAsync(

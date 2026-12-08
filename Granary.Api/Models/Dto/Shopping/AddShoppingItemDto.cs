@@ -13,6 +13,6 @@ namespace Granary.Api.Models.Dto.Shopping
         public decimal Quantity { get; set; } = 1;
 
         [StringLength(20)]
-        public string? Unit { get; set; } = "szt.";
+        public string? Unit { get; set; } = "pcs";
     }
 }

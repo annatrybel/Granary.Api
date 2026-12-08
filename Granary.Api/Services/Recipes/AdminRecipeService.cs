@@ -3,6 +3,7 @@ using Granary.Api.Models;
 using Granary.Api.Models.DatabaseModels;
 using Granary.Api.Models.Dto;
 using Granary.Api.Models.Dto.Recipes;
+using Granary.Api.Services.Catalog;
 using Granary.Api.Services.Localization;
 using Granary.Api.Services.Results;
 using Granary.Api.Services.Storage;
@@ -456,7 +457,7 @@ namespace Granary.Api.Services.Recipes
                 RecipeId = recipeId,
                 ProductId = i.ProductId,
                 Quantity = i.Quantity,
-                Unit = i.Unit.Trim(),
+                Unit = UnitNormalization.NormalizeCanonical(i.Unit),
                 IsOptional = i.IsOptional
             });
     }

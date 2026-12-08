@@ -49,7 +49,49 @@ public sealed class SendContactMessageTests(GranaryApiFactory factory) : Integra
         Assert.DoesNotContain("\r", adminMail.Subject, StringComparison.Ordinal);
         Assert.DoesNotContain("\n", adminMail.Subject, StringComparison.Ordinal);
         Assert.Contains(emailFake.SentEmails, m => m.To == user.Email);
+        var confirmationMail = Assert.Single(emailFake.SentEmails, m => m.To == user.Email);
+        Assert.Contains("Dziękujemy za kontakt!", confirmationMail.HtmlBody, StringComparison.Ordinal);
+        Assert.Contains("Jan Kowalski", confirmationMail.HtmlBody, StringComparison.Ordinal);
         Assert.DoesNotContain(emailFake.SentEmails, m => m.To == "thirdparty-victim@external.test");
+    }
+
+    /// <summary>
+    /// Potwierdzenie wiadomości kontaktowej korzysta ze zlokalizowanego szablonu HTML zgodnie z językiem użytkownika.
+    /// </summary>
+    [Fact]
+    public async Task SendContactMessage_EnglishUser_UsesEnglishConfirmationTemplate()
+    {
+        // Arrange
+        var emailFake = new FakeEmailSender();
+        await using var configuredFactory = Factory.WithSettings(
+            new Dictionary<string, string?>
+            {
+                ["EmailConfiguration:AdminEmail"] = "support@granary.test",
+                ["EmailConfiguration:From"] = "noreply@granary.test"
+            },
+            services =>
+            {
+                services.RemoveAll<IEmailSender>();
+                services.AddSingleton<IEmailSender>(emailFake);
+            });
+        var (_, user) = await CreateUserClientAsync(language: "en");
+        using var client = CreateClientForUser(user, "User", configuredFactory);
+
+        // Act
+        using var response = await client.PostAsJsonAsync("/api/profile/contact", new
+        {
+            name = "Jane Doe",
+            email = user.Email,
+            subject = "Pantry help",
+            message = "Need assistance."
+        });
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var confirmationMail = Assert.Single(emailFake.SentEmails, m => m.To == user.Email);
+        Assert.Equal("We received your message – Granary", confirmationMail.Subject);
+        Assert.Contains("Thank you for contacting us!", confirmationMail.HtmlBody, StringComparison.Ordinal);
+        Assert.Contains("Jane Doe", confirmationMail.HtmlBody, StringComparison.Ordinal);
     }
 
     /// <summary>

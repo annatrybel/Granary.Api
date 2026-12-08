@@ -62,6 +62,33 @@ public sealed class CookRecipeTests(GranaryApiFactory factory) : IntegrationTest
     }
 
     /// <summary>
+    /// Ugotowanie przepisu przelicza jednostkę składnika (np. g) na jednostkę produktu w spiżarni (np. kg) przed odliczeniem.
+    /// </summary>
+    [Fact]
+    public async Task CookRecipe_ConvertsIngredientUnitToPantryProductUnit_Return200()
+    {
+        // Arrange
+        var (client, user) = await CreateUserClientAsync();
+        var category = await Data.CreateCategoryAsync(isPantryStaple: false);
+        var flour = await Data.CreateProductAsync(category.Id, "Mąka kg", unit: "kg");
+        var batch = await Data.CreatePantryItemAsync(user.Id, flour.Id, quantity: 2m);
+        var recipe = await Data.CreateRecipeAsync(ingredients: [(flour.Id, 500m, "g", false)]);
+
+        // Act
+        using var response = await client.PostAsync($"/api/recipes/{recipe.Id}/cook", null);
+
+        // Assert
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var deducted = JsonElement.Parse(await response.Content.ReadAsStringAsync()).EnumerateArray().ToList();
+        var singleDeducted = Assert.Single(deducted);
+        Assert.Equal(0.5m, singleDeducted.GetProperty("quantity").GetDecimal());
+        Assert.Equal("kg", singleDeducted.GetProperty("unit").GetString());
+
+        var reloaded = await Persistence.QueryAsync(db => db.PantryItems.SingleAsync(p => p.Id == batch.Id));
+        Assert.Equal(1.5m, reloaded.Quantity);
+    }
+
+    /// <summary>
     /// Próba ugotowania nieistniejącego lub cudzego prywatnego przepisu zwraca 404 Recipe.NotFound.
     /// </summary>
     [Fact]

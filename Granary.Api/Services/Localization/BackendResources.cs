@@ -2,7 +2,6 @@ namespace Granary.Api.Services.Localization;
 
 public sealed record BackendResourcePack(
     string LanguageCode,
-    string MainShoppingListName,
     string ExpiryPushTitle,
     string ExpiryPushTodayFormat,
     string ExpiryPushTomorrowFormat,
@@ -13,10 +12,6 @@ public sealed record BackendResourcePack(
     string EmailChangeConfirmationSubject,
     string EmailSharedPantryInvitationSubjectFormat,
     string EmailContactConfirmationSubject,
-    string EmailContactConfirmationHeading,
-    string EmailContactConfirmationGreetingFormat,
-    string EmailContactConfirmationBodyFormat,
-    string EmailSignatureTeam,
     string DefaultInviterName,
     string DefaultUserGreeting,
     string FallbackProductName,
@@ -31,7 +26,6 @@ public static class BackendResources
         {
             ["pl"] = new BackendResourcePack(
                 LanguageCode: "pl",
-                MainShoppingListName: "Główna lista",
                 ExpiryPushTitle: "Granary: Ważność produktu!",
                 ExpiryPushTodayFormat: "{0} traci ważność dzisiaj!",
                 ExpiryPushTomorrowFormat: "{0} traci ważność jutro!",
@@ -42,10 +36,6 @@ public static class BackendResources
                 EmailChangeConfirmationSubject: "Potwierdź zmianę adresu e-mail – Granary",
                 EmailSharedPantryInvitationSubjectFormat: "{0} zaprasza Cię do wspólnej spiżarni '{1}'!",
                 EmailContactConfirmationSubject: "Potwierdzenie otrzymania wiadomości – Granary",
-                EmailContactConfirmationHeading: "Dziękujemy za kontakt!",
-                EmailContactConfirmationGreetingFormat: "Witaj <strong>{0}</strong>,",
-                EmailContactConfirmationBodyFormat: "Otrzymaliśmy Twoją wiadomość w sprawie: <em>{0}</em>. Nasz zespół odpowie na nią bezpośrednio na ten adres e-mail.",
-                EmailSignatureTeam: "Zespół Granary",
                 DefaultInviterName: "Współdomownik",
                 DefaultUserGreeting: "Użytkowniku",
                 FallbackProductName: "Produkt",
@@ -53,7 +43,6 @@ public static class BackendResources
 
             ["en"] = new BackendResourcePack(
                 LanguageCode: "en",
-                MainShoppingListName: "Main List",
                 ExpiryPushTitle: "Granary: Product expiring soon!",
                 ExpiryPushTodayFormat: "{0} expires today!",
                 ExpiryPushTomorrowFormat: "{0} expires tomorrow!",
@@ -64,10 +53,6 @@ public static class BackendResources
                 EmailChangeConfirmationSubject: "Confirm your email change – Granary",
                 EmailSharedPantryInvitationSubjectFormat: "{0} invited you to the shared pantry '{1}'!",
                 EmailContactConfirmationSubject: "We received your message – Granary",
-                EmailContactConfirmationHeading: "Thank you for contacting us!",
-                EmailContactConfirmationGreetingFormat: "Hi <strong>{0}</strong>,",
-                EmailContactConfirmationBodyFormat: "We received your message regarding: <em>{0}</em>. Our team will reply directly to this email address.",
-                EmailSignatureTeam: "The Granary Team",
                 DefaultInviterName: "Household member",
                 DefaultUserGreeting: "User",
                 FallbackProductName: "Product",
@@ -95,16 +80,13 @@ public static class BackendResources
             return trimmed;
         }
 
-        var separatorIndex = trimmed.IndexOfAny(['-', '_']);
-        if (separatorIndex > 0)
-        {
-            var primary = trimmed[..separatorIndex];
-            if (Packs.ContainsKey(primary))
-            {
-                return primary;
-            }
-        }
+        var primary = ExtractPrimarySubtag(trimmed);
+        return Packs.ContainsKey(primary) ? primary : DefaultLanguageCode;
+    }
 
-        return DefaultLanguageCode;
+    internal static string ExtractPrimarySubtag(string normalizedCode)
+    {
+        var separatorIndex = normalizedCode.IndexOfAny(['-', '_']);
+        return separatorIndex > 0 ? normalizedCode[..separatorIndex] : normalizedCode;
     }
 }

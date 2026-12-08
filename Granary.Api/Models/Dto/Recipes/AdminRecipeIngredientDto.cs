@@ -13,7 +13,7 @@ namespace Granary.Api.Models.Dto.Recipes
         public decimal Quantity { get; set; } = 1;
 
         [Required(ErrorMessage = "Jednostka składnika jest wymagana."), MaxLength(20)]
-        public string Unit { get; set; } = "szt.";
+        public string Unit { get; set; } = "pcs";
 
         public bool IsOptional { get; set; }
     }

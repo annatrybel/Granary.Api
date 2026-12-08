@@ -11,7 +11,7 @@ namespace Granary.Api.Models.Dto.Catalog
         public string? ImageUrl { get; set; }
 
         [StringLength(20, ErrorMessage = "Jednostka miary nie może przekraczać 20 znaków.")]
-        public string? DefaultUnit { get; set; } = "szt.";
+        public string? DefaultUnit { get; set; } = "pcs";
 
         [Range(1, 3650, ErrorMessage = "Domyślny okres ważności musi wynosić od 1 do 3650 dni.")]
         public int DefaultShelfLifeDays { get; set; } = 7;

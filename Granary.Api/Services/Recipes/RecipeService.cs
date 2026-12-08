@@ -538,9 +538,10 @@ namespace Granary.Api.Services.Recipes
                 .Select(i =>
                 {
                     var translation = i.Product.Translations.FirstOrDefault(t => t.LanguageId == targetLangId);
+                    var requiredInProductUnit = UnitNormalization.ConvertQuantity(i.Quantity, i.Unit, i.Product.Unit);
                     return new PantryIngredientRequirement(
                         i.ProductId,
-                        i.Quantity,
+                        requiredInProductUnit,
                         translation?.Name ?? i.Product.Name,
                         i.Product.Unit);
                 })

@@ -12,16 +12,30 @@ public static class UnitNormalization
         }
 
         var cleaned = unit.Trim().ToLowerInvariant();
-        return cleaned switch
+        var aliasKey = cleaned.Replace(".", string.Empty, StringComparison.Ordinal);
+
+        return aliasKey switch
         {
-            "szt" or "szt." or "sztuka" or "sztuki" or "sztuk" or "pc" or "pcs" or "piece" or "pieces" => "pcs",
-            "g" or "gr" or "gram" or "grams" => "g",
+            "szt" or "sztuka" or "sztuki" or "sztuk" or "pc" or "pcs" or "piece" or "pieces" => "pcs",
+            "op" or "opak" or "opakowanie" or "opakowania" or "pkg" or "pack" or "packs" or "package" or "packages" => "pkg",
+            "g" or "gr" or "gram" or "gramy" or "grams" => "g",
             "kg" or "kilogram" or "kilograms" => "kg",
-            "ml" or "milliliter" or "milliliters" or "millilitre" or "millilitres" => "ml",
+            "ml" or "mililitr" or "milliliter" or "milliliters" or "millilitre" or "millilitres" => "ml",
             "l" or "litr" or "litry" or "liter" or "liters" or "litre" or "litres" => "l",
-            "opak" or "opak." or "opakowanie" or "opakowania" or "pkg" or "pack" or "packs" or "package" or "packages" => "pkg",
+            "łyżka" or "lyzka" or "tbsp" => "tbsp",
+            "łyżeczka" or "lyzeczka" or "tsp" => "tsp",
+            "szklanka" or "cup" => "cup",
+            "szczypta" or "pinch" => "pinch",
             _ => cleaned
         };
+    }
+
+    public static string NormalizeStrictCanonical(string? unit, string fallback = DefaultCanonicalUnit)
+    {
+        var normalized = NormalizeCanonical(unit, fallback);
+        return normalized is "pcs" or "pkg" or "g" or "kg" or "ml" or "l"
+            ? normalized
+            : fallback;
     }
 
     public static decimal ConvertQuantity(decimal quantity, string? fromUnit, string? toUnit)

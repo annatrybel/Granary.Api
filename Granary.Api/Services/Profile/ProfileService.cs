@@ -468,34 +468,16 @@ namespace Granary.Api.Services.Profile
                 : null;
         }
 
-        private async Task<ServiceResult<string>> ValidateAndUploadAvatarAsync(UploadedFile avatar, CancellationToken ct)
-        {
-            var (validatedAvatar, avatarError) = await RasterImageValidator.ReadAndValidateAsync(avatar, ct);
-            if (validatedAvatar is null)
-            {
-                return ServiceResult<string>.Failure(
-                    RasterImageValidator.MapValidationError(
-                        avatarError,
-                        empty: ("Profile.AvatarEmpty", "Przesłany plik awatara jest pusty."),
-                        tooLarge: ("Profile.AvatarTooLarge", "Zdjęcie profilowe może mieć maksymalnie 5 MB."),
-                        invalidType: ("Profile.InvalidAvatarType", "Dozwolone są wyłącznie obrazy JPEG, PNG lub WebP.")));
-            }
-
-            await using var avatarStream = new MemoryStream(validatedAvatar.Bytes);
-            var newAvatarUrl = await _fileStorageService.SaveStreamAsync(
-                avatarStream,
-                validatedAvatar.ContentType,
-                $"avatar{validatedAvatar.Extension}",
-                "avatars",
+        private Task<ServiceResult<string>> ValidateAndUploadAvatarAsync(UploadedFile avatar, CancellationToken ct)
+            => _fileStorageService.SaveUploadedImageAsync(
+                avatar,
+                subfolder: "avatars",
+                fileNamePrefix: "avatar",
+                new ImageUploadErrorDescriptors(
+                    Empty: ("Profile.AvatarEmpty", "Przesłany plik awatara jest pusty."),
+                    TooLarge: ("Profile.AvatarTooLarge", "Zdjęcie profilowe może mieć maksymalnie 5 MB."),
+                    InvalidType: ("Profile.InvalidAvatarType", "Dozwolone są wyłącznie obrazy JPEG, PNG lub WebP."),
+                    UploadFailedMessage: "Nie udało się zapisać przesłanego zdjęcia profilowego."),
                 ct);
-
-            if (string.IsNullOrWhiteSpace(newAvatarUrl))
-            {
-                return ServiceResult<string>.Failure(
-                    ServiceError.External("Storage.UploadFailed", "Nie udało się zapisać przesłanego zdjęcia profilowego."));
-            }
-
-            return ServiceResult<string>.Success(newAvatarUrl);
-        }
     }
 }

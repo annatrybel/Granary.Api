@@ -335,7 +335,7 @@ public sealed class NotificationService : INotificationService
             var localizedProductName = item.Translations
                 .FirstOrDefault(t => t.LanguageId == resolvedLang.Id)?.Name
                 ?? item.ProductName
-                ?? "Produkt";
+                ?? BackendResources.ForLanguage(resolvedLang.Code).FallbackProductName;
 
             var daysRemaining = item.ExpirationDate.DayNumber - today.DayNumber;
             var notification = new Notification

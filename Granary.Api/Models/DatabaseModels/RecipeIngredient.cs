@@ -25,7 +25,7 @@ namespace Granary.Api.Models.DatabaseModels
         public decimal Quantity { get; set; }
 
         [Required, MaxLength(20)]
-        public string Unit { get; set; } = "szt.";
+        public string Unit { get; set; } = "pcs";
 
         public bool IsOptional { get; set; }
     }

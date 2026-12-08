@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Granary.Api.Models;
 using Granary.Api.Models.Dto.Catalog;
 using Granary.Api.Models.Enums;
+using Granary.Api.Services.Catalog;
 using Granary.Api.Services.Localization;
 using Granary.Api.Services.Results;
 using Granary.Api.Services.Storage;
@@ -66,7 +67,7 @@ public class AiVisionProductService : IAiVisionProductService
         var recognizedCategory = string.IsNullOrWhiteSpace(payload.CategoryName) ? fallbackCategory : payload.CategoryName.Trim();
         var suggestedLocation = NormalizeStorageLocation(payload.SuggestedLocation);
         var fallbackExpiryDays = payload.EstimatedExpiryDays ?? 7;
-        var fallbackUnit = NormalizeCanonicalUnit(payload.DefaultUnit);
+        var fallbackUnit = UnitNormalization.NormalizeStrictCanonical(payload.DefaultUnit);
 
         var matchedProduct = await TryMatchGlobalProductAsync(recognizedName, resolvedLang.Id, ct);
         if (matchedProduct is not null)
@@ -81,7 +82,7 @@ public class AiVisionProductService : IAiVisionProductService
                 EstimatedExpiryDays = matchedProduct.DefaultShelfLifeDays ?? fallbackExpiryDays,
                 DefaultUnit = string.IsNullOrWhiteSpace(matchedProduct.Unit)
                     ? fallbackUnit
-                    : NormalizeCanonicalUnit(matchedProduct.Unit),
+                    : UnitNormalization.NormalizeStrictCanonical(matchedProduct.Unit),
                 ImageUrl = matchedProduct.ImageUrl
             });
         }
@@ -133,26 +134,6 @@ public class AiVisionProductService : IAiVisionProductService
         }
 
         return nameof(StorageLocation.Fridge);
-    }
-
-    internal static string NormalizeCanonicalUnit(string? raw)
-    {
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return "pcs";
-        }
-
-        var cleaned = raw.Trim().ToLowerInvariant().Replace(".", string.Empty, StringComparison.Ordinal);
-        return cleaned switch
-        {
-            "szt" or "sztuka" or "sztuki" or "sztuk" or "pc" or "pcs" or "piece" or "pieces" => "pcs",
-            "op" or "opak" or "opakowanie" or "opakowania" or "pkg" or "pack" or "package" => "pkg",
-            "g" or "gr" or "gram" or "gramy" or "grams" => "g",
-            "kg" or "kilogram" or "kilograms" => "kg",
-            "ml" or "mililitr" or "milliliter" or "milliliters" => "ml",
-            "l" or "litr" or "liter" or "liters" => "l",
-            _ => "pcs"
-        };
     }
 
     private async Task<MatchedGlobalProduct?> TryMatchGlobalProductAsync(

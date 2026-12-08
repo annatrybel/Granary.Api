@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Granary.Api.Models;
 using Granary.Api.Models.DatabaseModels;
+using Granary.Api.Services.Catalog;
 using Microsoft.EntityFrameworkCore;
 
 namespace Granary.Api.Seeders
@@ -98,7 +99,7 @@ namespace Granary.Api.Seeders
                         Name = trimmedName,
                         CategoryId = catId,
                         ImageUrl = item.ImageUrl,
-                        Unit = item.DefaultUnit ?? "szt.",
+                        Unit = UnitNormalization.NormalizeCanonical(item.DefaultUnit),
                         DefaultShelfLifeDays = item.DefaultShelfLifeDays > 0 ? item.DefaultShelfLifeDays : 7
                     };
                     toAdd.Add(product);

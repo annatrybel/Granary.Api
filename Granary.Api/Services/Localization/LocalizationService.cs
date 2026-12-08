@@ -74,9 +74,6 @@ public sealed class LocalizationService : ILocalizationService
         return matched is null ? null : ToResolvedLanguage(matched);
     }
 
-    public Task<string> GetMainShoppingListNameAsync(ResolvedLanguage language, CancellationToken ct = default)
-        => Task.FromResult(BackendResources.ForLanguage(language.Code).MainShoppingListName);
-
     public async Task<ResolvedLanguage?> GetDefaultLanguageAsync(CancellationToken ct = default)
     {
         var active = await GetActiveLanguagesAsync(ct);
@@ -104,14 +101,14 @@ public sealed class LocalizationService : ILocalizationService
             return exact;
         }
 
-        var requestedPrimary = ExtractPrimarySubtag(normalized);
+        var requestedPrimary = BackendResources.ExtractPrimarySubtag(normalized);
         if (string.IsNullOrEmpty(requestedPrimary))
         {
             return null;
         }
 
         return languages.FirstOrDefault(l =>
-            string.Equals(ExtractPrimarySubtag(l.Code.Trim()), requestedPrimary, StringComparison.OrdinalIgnoreCase));
+            string.Equals(BackendResources.ExtractPrimarySubtag(l.Code.Trim()), requestedPrimary, StringComparison.OrdinalIgnoreCase));
     }
 
     private static LanguageDto SelectDefaultLanguage(IReadOnlyList<LanguageDto> languages)
@@ -121,10 +118,4 @@ public sealed class LocalizationService : ILocalizationService
 
     private static ResolvedLanguage ToResolvedLanguage(LanguageDto dto)
         => new(dto.Id, dto.Code, dto.IsDefault, dto.Name);
-
-    private static string ExtractPrimarySubtag(string normalizedCode)
-    {
-        var separatorIndex = normalizedCode.IndexOfAny(['-', '_']);
-        return separatorIndex > 0 ? normalizedCode[..separatorIndex] : normalizedCode;
-    }
 }

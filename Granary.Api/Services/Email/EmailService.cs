@@ -112,26 +112,18 @@ namespace Granary.Api.Services.Email
             try
             {
                 var res = BackendResources.ForLanguage(languageCode);
-                var safeDisplayName = WebUtility.HtmlEncode(
-                    string.IsNullOrWhiteSpace(senderName) ? res.DefaultUserGreeting : senderName.Trim());
-                var greetingHtml = string.Format(CultureInfo.InvariantCulture, res.EmailContactConfirmationGreetingFormat, safeDisplayName);
-                var bodyHtml = string.Format(CultureInfo.InvariantCulture, res.EmailContactConfirmationBodyFormat, safeSubject);
+                string templatePath = ResolveTemplatePath("ContactConfirmationEmail.html", res.LanguageCode);
+                if (!File.Exists(templatePath))
+                {
+                    _logger.LogError("Nie znaleziono szablonu email: {TemplatePath}", templatePath);
+                    return;
+                }
 
-                string confirmationBody = $"""
-
-                                                               <div style='font-family: Arial, sans-serif; color: #1B1C18; line-height: 1.6; max-width: 600px;'>
-                                                                   {BuildBrandLogoHtml()}
-                                                                   <h2 style='color: #536500;'>{res.EmailContactConfirmationHeading}</h2>
-                                                                   <p>{greetingHtml}</p>
-                                                                   <p>{bodyHtml}</p>
-                                                                   <div style='background-color: #F6F3F2; padding: 14px; border-left: 4px solid #536500; border-radius: 4px; margin: 16px 0; font-size: 13px;'>
-                                                                       {safeMessageHtml}
-                                                                   </div>
-                                                                   <hr style='border: none; border-top: 1px solid #E1E3D5; margin: 20px 0;'>
-                                                                   <p style='color: #536500; font-weight: bold;'>{WebUtility.HtmlEncode(ApplyBrandToText(res.EmailSignatureTeam))}</p>
-                                                               </div>
-                                                           
-                                           """;
+                var safeDisplayName = WebUtility.HtmlEncode(ResolveUserGreeting(senderName, res));
+                string confirmationBody = ApplyBranding(await File.ReadAllTextAsync(templatePath))
+                    .Replace("{UserName}", safeDisplayName, StringComparison.Ordinal)
+                    .Replace("{Subject}", safeSubject, StringComparison.Ordinal)
+                    .Replace("{MessageHtml}", safeMessageHtml, StringComparison.Ordinal);
 
                 await _emailSender.SendEmailAsync(
                     verifiedRecipientEmail,
